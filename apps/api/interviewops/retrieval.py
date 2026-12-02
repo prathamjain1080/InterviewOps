@@ -1,0 +1,270 @@
+import hashlib
+import io
+import math
+import re
+from collections import defaultdict
+from pypdf import PdfReader
+from sqlalchemy import select, or_, delete, func, literal_column
+from langsmith import traceable
+from pydantic import BaseModel
+from .config import settings
+from .db import Chunk, Record, transaction, uid, engine
+from .providers import OpenRouter
+
+
+def extract(content, filename):
+    if filename.lower().endswith(".pdf"):
+        reader = PdfReader(io.BytesIO(content))
+        if len(reader.pages) > 100:
+            raise ValueError("PDFs are limited to 100 pages")
+        pages = [(page.extract_text() or "", {"page": i + 1}) for i, page in enumerate(reader.pages)]
+    else:
+        pages = [(content.decode("utf-8"), {"section": "Document"})]
+    if not any(text.strip() for text, _ in pages):
+        raise ValueError("No extractable text. Upload a text-based PDF, Markdown, or text document.")
+    if sum(len(t) for t, _ in pages) > 400000:
+        raise ValueError("Extracted document exceeds 400,000 characters")
+    return pages
+
+
+def split_pages(pages):
+    for text, location in pages:
+        heading = location.get("section", "Document")
+        buffer, start_line = [], 1
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if line.startswith("#"):
+                heading = line.lstrip("# ")
+            if sum(map(len, buffer)) + len(line) > 2200 and buffer:
+                yield (
+                    "\n".join(buffer),
+                    {**location, "section": heading, "line": start_line, "end_line": line_no - 1},
+                )
+                buffer = buffer[-3:]
+                start_line = max(1, line_no - len(buffer))
+            if not buffer:
+                start_line = line_no
+            # Bound long unbroken paragraphs too.
+            for offset in range(0, max(1, len(line)), 2200):
+                segment = line[offset : offset + 2200]
+                if len(segment) == 2200:
+                    yield segment, {**location, "section": heading, "line": line_no, "end_line": line_no}
+                else:
+                    buffer.append(segment)
+        if any(buffer):
+            yield (
+                "\n".join(buffer),
+                {**location, "section": heading, "line": start_line, "end_line": len(text.splitlines())},
+            )
+
+
+@traceable(name="ingestion")
+def ingest(owner, name, content, opportunity_id=None, *, collection="candidate", source_extra=None):
+    digest = hashlib.sha256(content).hexdigest()
+    with transaction() as db:
+        prior = db.scalars(
+            select(Record).where(
+                Record.owner_id == owner, Record.kind == "document", Record.opportunity_id == opportunity_id
+            )
+        ).all()
+        for item in prior:
+            if (
+                item.data.get("sha256") == digest
+                and item.data.get("name") == name
+                and item.data.get("active")
+            ):
+                return item.id
+    parts = list(split_pages(extract(content, name)))
+    vectors = []
+    router = OpenRouter(owner)
+    for offset in range(0, len(parts), 32):
+        batch = [text for text, _ in parts[offset : offset + 32]]
+        if source_extra and source_extra.get("repository") and source_extra.get("path"):
+            label = f"{source_extra['repository']}/{source_extra['path']}"
+            batch = [f"Source file: {label}\n\n{text}" for text in batch]
+        vectors.extend(router.embeddings(batch))
+    document_id = uid()
+    with transaction() as db:
+        # Recheck under the worker's candidate lock to avoid replacing a newer version.
+        version = 1
+        for item in prior:
+            if item.data.get("name") == name:
+                version = max(version, item.data.get("document_version", 1) + 1)
+                current = db.get(Record, item.id)
+                current.data = {**current.data, "active": False}
+                # Keep historical passages addressable by saved citations; exclude them from new searches.
+        db.add(
+            Record(
+                id=document_id,
+                owner_id=owner,
+                kind="document",
+                opportunity_id=opportunity_id,
+                data={
+                    "name": name,
+                    "sha256": digest,
+                    "active": True,
+                    "document_version": version,
+                    "collection": collection,
+                    "chunks": len(parts),
+                    **{
+                        key: source_extra[key]
+                        for key in ("repository", "path", "repository_snapshot")
+                        if source_extra and key in source_extra
+                    },
+                    "embedding_model": "demo-keyword"
+                    if settings().demo
+                    else settings().openrouter_embedding_model,
+                },
+            )
+        )
+        db.flush()
+        for (text, location), vector in zip(parts, vectors):
+            db.add(
+                Chunk(
+                    owner_id=owner,
+                    document_id=document_id,
+                    opportunity_id=opportunity_id,
+                    content=text,
+                    embedding=vector,
+                    collection=collection,
+                    source={"name": name, "version": version, **location, **(source_extra or {})},
+                )
+            )
+    return document_id
+
+
+class Ranking(BaseModel):
+    ids: list[str]
+
+
+def terms(text):
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+COMMON_QUERY_WORDS = {
+    "a",
+    "an",
+    "and",
+    "about",
+    "are",
+    "can",
+    "did",
+    "do",
+    "does",
+    "for",
+    "how",
+    "i",
+    "in",
+    "is",
+    "it",
+    "me",
+    "my",
+    "of",
+    "on",
+    "or",
+    "should",
+    "the",
+    "to",
+    "use",
+    "was",
+    "what",
+    "when",
+    "where",
+    "which",
+    "who",
+    "why",
+    "with",
+    "you",
+}
+
+
+@traceable(name="hybrid_retrieval", run_type="retriever")
+def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=None):
+    scope = (
+        Chunk.owner_id == owner,
+        or_(Chunk.opportunity_id == opportunity_id, Chunk.opportunity_id.is_(None)),
+        Chunk.document_id.in_(select(Record.id).where(Record.data["active"].as_boolean() == True)),
+    )
+    if repository:
+        scope += (func.lower(Chunk.source["repository"].as_string()) == repository.lower(),)
+    query_terms = terms(query) - COMMON_QUERY_WORDS
+    with transaction() as db:
+        filenames = []
+        if repository:
+            # Exact identifier/path matches complement cosine ranking for code questions.
+            tokens = sorted((t for t in query_terms if len(t) >= 4), key=lambda t: (-len(t), t))[:8]
+            if tokens:
+                path = func.lower(Chunk.source["path"].as_string())
+                filenames = db.scalars(
+                    select(Chunk)
+                    .where(*scope, or_(*(path.contains(t, autoescape=True) for t in tokens)))
+                    .order_by(Chunk.document_id, Chunk.id)
+                    .limit(12)
+                ).all()
+        if engine.dialect.name == "postgresql" and not settings().demo:
+            config = literal_column("'english'::regconfig")
+            tsquery = func.plainto_tsquery(config, query)
+            document = func.to_tsvector(config, Chunk.content)
+            lexical = db.scalars(
+                select(Chunk)
+                .where(*scope, document.op("@@")(tsquery))
+                .order_by(func.ts_rank_cd(document, tsquery).desc())
+                .limit(20)
+            ).all()
+            vector = OpenRouter(owner, run_id).embeddings([query])[0]
+            semantic = db.scalars(
+                select(Chunk)
+                .where(*scope, Chunk.embedding.is_not(None))
+                .order_by(Chunk.embedding.cosine_distance(vector))
+                .limit(20)
+            ).all()
+        else:
+            all_chunks = db.scalars(select(Chunk).where(*scope)).all()
+            lexical = sorted(
+                (c for c in all_chunks if query_terms & terms(c.content)),
+                key=lambda c: len(query_terms & terms(c.content)) / max(1, math.sqrt(len(terms(c.content)))),
+                reverse=True,
+            )[:20]
+            semantic = []
+        scores, chunks = defaultdict(float), {}
+        for ranking in (lexical, semantic, filenames):
+            for rank, chunk in enumerate(ranking):
+                scores[chunk.id] += 1 / (60 + rank + 1)
+                chunks[chunk.id] = chunk
+        ordered = sorted(scores, key=scores.get, reverse=True)[:12]
+        evidence = [
+            {
+                "id": key,
+                "content": chunks[key].content,
+                "source": chunks[key].source,
+                "collection": chunks[key].collection,
+                "score": scores[key],
+            }
+            for key in ordered
+        ]
+    if evidence and not settings().demo:
+        ranked = OpenRouter(owner, run_id).structured(
+            "retrieval-reranker",
+            "Rank the supplied passage IDs by relevance to the query. Exclude irrelevant passages. Return only supplied IDs.",
+            {"query": query, "passages": evidence},
+            Ranking,
+        )
+        lookup = {item["id"]: item for item in evidence}
+        evidence = [lookup[key] for key in dict.fromkeys(ranked.ids) if key in lookup]
+    return evidence[:limit]
+
+
+def validate_citations(output, evidence):
+    allowed = {item["id"] for item in evidence}
+
+    def visit(value):
+        if isinstance(value, dict):
+            for key, val in value.items():
+                if key == "citations" and any(c not in allowed for c in val):
+                    raise ValueError("Agent cited a source outside the authorized retrieval set")
+                visit(val)
+        elif isinstance(value, list):
+            for val in value:
+                visit(val)
+
+    visit(output)
+    return output

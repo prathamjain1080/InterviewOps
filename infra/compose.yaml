@@ -1,0 +1,79 @@
+name: interviewops
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: interviewops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}
+      POSTGRES_DB: interviewops
+    ports: ["127.0.0.1:${POSTGRES_PORT:-55432}:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U interviewops -d interviewops"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  minio:
+    build: {context: .., dockerfile: infra/minio.Dockerfile}
+    command: server /data --console-address ':9001'
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-interviewops}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-interviewops-local-secret}
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    volumes: ["minio:/data"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+  migrate:
+    build: {context: .., dockerfile: apps/api/Dockerfile}
+    env_file: ${INTERVIEWOPS_ENV_FILE:-../.env}
+    environment: &backend
+      DATABASE_URL: postgresql+psycopg://interviewops:${POSTGRES_PASSWORD:-localdev}@postgres:5432/interviewops
+      CHECKPOINT_URL: postgresql://interviewops:${POSTGRES_PASSWORD:-localdev}@postgres:5432/interviewops
+      S3_ENDPOINT: http://minio:9000
+      STORAGE_BACKEND: s3
+    command: ["sh", "-c", "alembic upgrade head && python -m interviewops.bootstrap"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_healthy}
+  api:
+    build: {context: .., dockerfile: apps/api/Dockerfile}
+    env_file: ${INTERVIEWOPS_ENV_FILE:-../.env}
+    environment: *backend
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  worker:
+    build: {context: .., dockerfile: apps/api/Dockerfile}
+    command: ["python", "-m", "interviewops.worker"]
+    env_file: ${INTERVIEWOPS_ENV_FILE:-../.env}
+    environment: *backend
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports: ["127.0.0.1:3000:3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    depends_on:
+      api: {condition: service_healthy}
+volumes:
+  postgres:
+  minio:

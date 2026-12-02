@@ -1,0 +1,474 @@
+.interview-room {
+  --room-canvas: #111317;
+  --room-inset: #15181d;
+  --room-border: #30353e;
+  --room-text: #f0f2f5;
+  --room-muted: #a5afbd;
+  --room-state: #b7c1cf;
+  --room-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--room-text);
+  background: var(--room-canvas);
+  border: 1px solid var(--room-border);
+  border-radius: 16px;
+  container: interview-room / inline-size;
+}
+
+.interview-room[data-phase="play"] {
+  --room-state: #75aaff;
+}
+
+.interview-room[data-phase="record"] {
+  --room-state: #56d9a5;
+}
+
+.interview-room[data-phase="busy"] {
+  --room-state: #efbe66;
+}
+
+.interview-room :is(button, textarea):focus-visible {
+  outline: 2px solid #90b9f9;
+  outline-offset: 3px;
+}
+
+.interview-room :is(h2, h3, label) {
+  color: var(--room-text);
+}
+
+.room-header,
+.room-dock,
+.room-field-heading,
+.room-prompt-meta,
+.room-progress,
+.room-phase,
+.room-tools {
+  display: flex;
+  align-items: center;
+}
+
+.room-header {
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 57px;
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--room-border);
+}
+
+.room-phase {
+  min-height: 2.6em;
+  gap: 9px;
+  color: var(--room-state);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  transition: color 150ms ease;
+}
+
+.room-indicator {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.room-progress {
+  flex: none;
+  gap: 12px;
+  color: var(--room-muted);
+}
+
+.room-progress span,
+.room-mono,
+.room-dock kbd {
+  font: 500 12px/1.3 var(--room-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.room-progress > div {
+  display: flex;
+  gap: 4px;
+}
+
+.room-progress i {
+  width: 13px;
+  height: 4px;
+  border-radius: 2px;
+  background: #353c47;
+}
+
+.room-progress i[data-step="done"] {
+  background: #53a98e;
+}
+
+.room-progress i[data-step="current"] {
+  background: var(--room-state);
+  transition: background 150ms ease;
+}
+
+.room-workbench.with-scratchpad {
+  display: grid;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+}
+
+.room-workbench.with-scratchpad .room-conversation {
+  grid-area: 1 / 2;
+}
+
+.room-workbench.with-scratchpad .room-scratchpad {
+  grid-area: 1 / 1;
+}
+
+.room-conversation,
+.room-scratchpad {
+  min-width: 0;
+}
+
+.room-prompt {
+  display: flex;
+  min-height: 226px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 24px clamp(20px, 4cqi, 48px) 26px;
+  border-bottom: 1px solid var(--room-border);
+}
+
+.room-signal {
+  display: block;
+  width: 190px;
+  height: 64px;
+  max-width: 100%;
+  margin: 0 0 15px -4px;
+  color: var(--room-state);
+  transition: color 150ms ease;
+}
+
+.room-prompt-meta {
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 9px;
+  color: var(--room-muted);
+  font-size: 12px;
+}
+
+.room-prompt-meta .room-mono {
+  padding: 3px 7px;
+  border: 1px solid var(--room-border);
+  border-radius: 4px;
+  color: var(--room-text);
+}
+
+.room-prompt h2 {
+  max-width: 42ch;
+  font-size: clamp(1.2rem, 2.8cqi, 1.8rem);
+  font-weight: 560;
+  line-height: 1.38;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.room-answer {
+  padding: 18px clamp(20px, 4cqi, 48px) 24px;
+}
+
+.room-field-heading {
+  min-height: 28px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin-bottom: 9px;
+}
+
+.room-field-heading label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.room-field-heading small {
+  color: var(--room-muted);
+  font-size: 12px;
+}
+
+.interview-room textarea {
+  display: block;
+  min-height: 134px;
+  padding: 14px;
+  color: var(--room-text);
+  background: var(--room-inset);
+  border: 1px solid var(--room-border);
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.interview-room textarea::placeholder {
+  color: var(--room-muted);
+}
+
+.interview-room textarea:disabled {
+  opacity: 0.7;
+}
+
+.interview-room textarea:focus {
+  border-color: #90b9f9;
+  box-shadow: none;
+}
+
+.room-scratchpad:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 24px;
+  border-right: 1px solid var(--room-border);
+}
+
+.room-scratchpad textarea {
+  min-height: 260px;
+  flex: 1;
+  font-family: var(--room-mono);
+  line-height: 1.7;
+  tab-size: 2;
+}
+
+.room-dock {
+  position: sticky;
+  z-index: 2;
+  bottom: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 12px 12px;
+  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  background: #1c2027;
+  border: 1px solid var(--room-border);
+  border-radius: 11px;
+}
+
+.room-tools {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.interview-room .button {
+  min-height: 42px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.interview-room :is(.button.outline, .button.ghost) {
+  color: var(--room-text);
+}
+
+.interview-room .button.outline {
+  background: #242933;
+  border-color: #373f4c;
+}
+
+.interview-room :is(.button.outline, .button.ghost):hover:not(:disabled),
+.interview-room .button[aria-pressed="true"] {
+  color: var(--room-text);
+  background: #343d4b;
+}
+
+.room-tools > .button:first-child {
+  min-width: 123px;
+}
+
+.room-tools > .button:nth-child(2) {
+  min-width: 166px;
+}
+
+.interview-room .button.room-stop {
+  color: #ffd4df;
+  background: #542b39;
+  border-color: #8b495d;
+}
+
+.interview-room .button.room-stop:hover:not(:disabled) {
+  background: #693547;
+}
+
+.interview-room .room-submit {
+  color: #101b18;
+  background: #b9ead9;
+  font-weight: 650;
+}
+
+.interview-room .room-submit:hover:not(:disabled) {
+  background: #d6f7eb;
+}
+
+.room-dock kbd {
+  padding: 2px 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  opacity: 0.75;
+  font-size: 10px;
+}
+
+.room-error,
+.room-transcript {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--room-border);
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.room-error {
+  color: #ffc3d3;
+  border-color: #8b495d;
+}
+
+.room-error p:last-child {
+  margin: 0;
+}
+
+.room-transcript p {
+  white-space: pre-wrap;
+  margin: 8px 0;
+}
+
+.room-transcript > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.saved-answers {
+  margin-top: 18px;
+  padding: 0 18px;
+}
+
+.saved-answers summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.saved-answers > summary {
+  display: flex;
+  min-height: 53px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  list-style: none;
+  font-weight: 600;
+}
+
+.saved-answers > summary::-webkit-details-marker {
+  display: none;
+}
+
+.saved-answers > summary small {
+  margin-left: 6px;
+  font:
+    500 12px/1.4 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+
+.saved-answers[open] > summary > svg {
+  transform: rotate(180deg);
+}
+
+.saved-answer {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.saved-answer p {
+  margin: 10px 0 4px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.saved-answer pre {
+  max-height: 220px;
+  overflow: auto;
+  margin: 9px 0 0;
+  padding: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+@container interview-room (max-width: 700px) {
+  .room-workbench.with-scratchpad {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .room-workbench.with-scratchpad .room-conversation {
+    grid-area: 1 / 1;
+  }
+
+  .room-workbench.with-scratchpad .room-scratchpad {
+    grid-area: 2 / 1;
+  }
+
+  .room-scratchpad:not([hidden]) {
+    border-top: 1px solid var(--room-border);
+    border-right: 0;
+  }
+
+  .room-scratchpad textarea {
+    min-height: 165px;
+  }
+}
+
+@container interview-room (max-width: 560px) {
+  .room-dock {
+    bottom: 4px;
+    margin-inline: 8px;
+  }
+
+  .room-tools {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    width: 100%;
+    gap: 4px;
+  }
+
+  .room-tools > .button:nth-child(n) {
+    min-width: 0;
+    min-height: 48px;
+    padding-inline: 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    gap: 5px;
+    white-space: normal;
+  }
+
+  .room-tools > .button > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .room-submit {
+    width: 100%;
+  }
+
+  .room-dock kbd,
+  .room-progress > div {
+    display: none;
+  }
+
+  .room-header {
+    padding-inline: 16px;
+  }
+
+  .room-field-heading small {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interview-room :is(.room-phase, .room-progress i, .room-signal, .button) {
+    transition: none;
+  }
+}

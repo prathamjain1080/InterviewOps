@@ -1,0 +1,80 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from interviewops.config import settings
+from interviewops.db import Candidate, Record, transaction, uid
+from interviewops.main import app
+from interviewops.retrieval import ingest
+
+
+def test_chat_requires_sign_in():
+    with TestClient(app) as anonymous:
+        assert anonymous.post("/evidence/chat", json={"question": "Where is my evidence?"}).status_code == 401
+
+
+def test_chat_scope_and_source_link(client, opportunity):
+    owner = client.get("/auth/me").json()["id"]
+    other_owner, other_opportunity = uid(), uid()
+    with transaction() as db:
+        db.add(Candidate(id=other_owner, name="Other", email="chat-other@example.test"))
+        db.flush()
+        db.add(Record(id=other_opportunity, owner_id=other_owner, kind="opportunity", data={}))
+    ingest(owner, "project.md", b"Ambercache tracks eviction with durable identifiers.", opportunity["id"])
+    ingest(other_owner, "private.md", b"Ambercache confidential notes")
+    payload = {"question": "Ambercache"}
+    shared = client.post("/evidence/chat", json=payload)
+    assert shared.status_code == 200
+    assert not shared.json()["citations"]
+    assert (
+        client.post("/evidence/chat", json={**payload, "opportunity_id": other_opportunity}).status_code
+        == 404
+    )
+
+    scoped = client.post("/evidence/chat", json={**payload, "opportunity_id": opportunity["id"]})
+    assert scoped.status_code == 200
+    reply = scoped.json()
+    assert "durable identifiers" in reply["answer"]
+    source = client.get("/sources/" + reply["citations"][0])
+    assert source.status_code == 200
+    assert source.json()["source"]["name"] == "project.md"
+
+
+@pytest.mark.parametrize("citation, status", [("indexed-passage", 200), ("invented", 422), (None, 200)])
+def test_live_chat_rewrites_followups_and_requires_grounding(client, monkeypatch, citation, status):
+    from interviewops import evidence_chat
+
+    monkeypatch.setattr(settings(), "app_mode", "live")
+    passages = [
+        {"id": "indexed-passage", "content": "Eviction uses a durable outbox.", "collection": "candidate"}
+    ]
+    queries = []
+
+    def retrieve(owner, opportunity_id, query):
+        queries.append(query)
+        return passages
+
+    def structured(self, agent, instruction, context, schema, **options):
+        if agent == "evidence-chat-query":
+            assert context["conversation"][0]["question"] == "How does eviction work?"
+            return schema(query="How does the eviction outbox recover after crashes?")
+        assert context["passages"] == passages
+        return schema(
+            answer="The outbox stores pending eviction work.", citations=[citation] if citation else []
+        )
+
+    monkeypatch.setattr(evidence_chat, "retrieve", retrieve)
+    monkeypatch.setattr(evidence_chat.OpenRouter, "structured", structured)
+    response = client.post(
+        "/evidence/chat",
+        json={
+            "question": "What happens after a crash?",
+            "history": [{"question": "How does eviction work?", "answer": "It uses an outbox."}],
+        },
+    )
+    assert response.status_code == status
+    assert queries == ["How does the eviction outbox recover after crashes?"]
+    if citation == "indexed-passage":
+        assert response.json()["citations"] == [citation]
+        assert response.json()["answer"] == "The outbox stores pending eviction work."
+    else:
+        assert "The outbox stores pending eviction work." not in response.text

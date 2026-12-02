@@ -1,0 +1,232 @@
+# InterviewOps
+
+Personal interview preparation for software and AI engineers. Connect a role to your real project evidence, practice adaptive mock interviews, and coordinate preparation across opportunities.
+
+Built for AgentForge 2026. Keep this repository **private until the hackathon concludes**. No remote repository or public deployment is created by this implementation.
+
+## What works
+
+- Candidate-owned opportunity and round workspaces, with shared personal evidence and isolated company context.
+- Versioned PDF/Markdown/text ingestion; authorized hybrid retrieval, rank fusion, OpenRouter reranking, and passage citations.
+- Evidence Chat answers follow-up questions about indexed passages, GitHub repositories, and a persistent technical profile. Sources distinguish project code, personal notes, and mock feedback.
+- Five specialists orchestrated by LangGraph: interview analyst, evidence researcher, preparation planner, mock interviewer, and evaluator.
+- Persistent six-turn mock interviews with answer-specific follow-ups, optional code discussion, fixed track rubrics, and coaching reports.
+- Question-by-question reviews with original responses, specific gaps, example stronger answers, optional sample code, and supporting citations. Explicit non-answers receive 1/5. Existing completed interviews can generate a detailed review from their saved answers.
+- Turn-based voice through OpenRouter transcription and speech endpoints, editable transcripts, and text fallback.
+- Preparation scheduling across opportunities, conflict checks, individual action approvals, and stale-proposal detection.
+- Selected Gmail imports and approved recruiter replies; read-only, repository-allowlisted GitHub file ingestion pinned to a commit.
+- PostgreSQL checkpoints, worker leases and heartbeats, bounded retries, and external-action reconciliation.
+- LangSmith traces and retrieval experiments; application-level token and provider-reported cost records.
+
+## Two explicit modes
+
+**Demo:** seeded candidate, two opportunities, original sample documents and deterministic agent outputs. No model, Gmail, Calendar, or GitHub calls. Calendar/email approvals are explicitly simulated. Mock scores are fixtures, not real assessments. Voice reports that live configuration is required; text mocks remain functional. Demo retrieval is keyword-only because it does not purchase embeddings.
+
+**Live:** OpenRouter performs model inference, embeddings, reranking, transcription, speech generation, and evaluation-judge calls. Google and GitHub connectors use real APIs. Live output quality and OAuth flows require verification with your credentials; fixture tests do not certify provider behavior.
+
+Ask questions from **Evidence Chat** after an import completes. Choose shared evidence, an opportunity, or a repository. Live follow-ups use recent turns to clarify the search query. Demo chat shows matching excerpts from the library.
+
+Use **Technical memory** in Evidence Chat to save skills, achievements, shortcomings, project contributions, DSA progress, résumé details, and goals. The chat can suggest notes for you to edit and save. It also draws on recent mock feedback and labels it as an assessment. Notes persist across sign-ins. Conversational turns stay in the current browser session until reload or sign-out.
+
+## Quick start: no credentials or Docker
+
+Prerequisites: Python 3.12, uv, Node 22, pnpm 11.25.0. Do not copy `.env.example` for this path: default local demo settings use SQLite checkpoints and local file storage.
+
+```sh
+pnpm install --frozen-lockfile
+cd apps/api
+uv sync --frozen --python 3.12
+uv run uvicorn interviewops.main:app --host 127.0.0.1 --port 8000
+```
+
+In a second terminal, from `apps/api`:
+
+```sh
+uv run python -m interviewops.worker
+```
+
+In a third terminal, from the repository root:
+
+```sh
+pnpm dev
+```
+
+Open [InterviewOps](http://localhost:3000) and choose **Explore the demo**. Use `localhost` consistently: cookies and the allowed frontend origin are configured for it. API documentation is at [localhost:8000/docs](http://localhost:8000/docs).
+
+The worker must run separately. A queued workflow will not progress without it. Demo files live under `apps/api/.data/` and are ignored by Git. SQLite mode supports a single worker process; use PostgreSQL for concurrent workers.
+
+## PostgreSQL + MinIO + containers
+
+Docker Desktop must be running. With your root `.env` configured, run:
+
+```sh
+./start.sh
+```
+
+The script builds the images, waits for PostgreSQL and MinIO, runs migrations and checkpoint/bucket initialization, and starts the frontend, API, and worker in the background. It waits for frontend/API health checks before reporting success. Only Docker with the Compose plugin is required on the host; Node, pnpm, Python, and uv run inside the containers. Open [localhost:3000](http://localhost:3000).
+
+```sh
+./start.sh status
+./start.sh logs
+./start.sh stop
+```
+
+Restart or update individual services while the stack is running:
+
+| Command | Action |
+| --- | --- |
+| `./start.sh restart-backend` | Restart the existing API and worker containers together |
+| `./start.sh restart-frontend` | Restart the existing frontend container |
+| `./start.sh restart-worker` | Restart only the existing worker |
+| `./start.sh rebuild-backend` | Build backend images, apply migrations, and recreate API + worker using current `.env` |
+| `./start.sh rebuild-frontend` | Build and recreate the frontend, including current `NEXT_PUBLIC_API_URL` |
+
+Use **rebuild** after code or `.env` changes: a plain restart keeps the existing image and container environment. Backend updates include the worker so both use the same code. These targeted commands keep PostgreSQL/MinIO containers and volumes in place; start the complete stack with `./start.sh` first if their required services are stopped. Rebuild commands wait for frontend/API health checks; quick restart commands show the current container status while services start.
+
+Stopping preserves database and object-storage volumes. Rerun `./start.sh` after editing code or `.env` to rebuild and restart; it stops previous app containers before applying migrations. Stop any manually running frontend/API processes first so ports 3000 and 8000 are available. The script works from any directory, including paths containing spaces. It passes `.env` to Compose without executing it as shell code.
+
+If you have not created `.env` yet, copy `.env.example` to `.env` and configure it first. The equivalent direct Compose startup remains available:
+
+```sh
+docker compose --env-file .env -f infra/compose.yaml up --build
+```
+
+The migration service installs the vector extension, creates the schema and full-text index, initializes durable graph tables, and creates the MinIO bucket. API, worker, and frontend follow it. Named volumes preserve state. MinIO is built from a pinned upstream source release because its public binary images are unavailable; the first build downloads Go dependencies and takes longer. Use managed S3-compatible storage for a maintained production service.
+
+Services bind to loopback: web `3000`, API `8000`, PostgreSQL `55432`, MinIO `9000`, MinIO console `9001`. Set `POSTGRES_PORT` to change the host database port. Local infrastructure passwords in the example are development defaults. Replace them before running outside your machine.
+
+## Live configuration
+
+Set these in ignored `.env` before starting API and worker:
+
+```dotenv
+APP_MODE=live
+OPENROUTER_API_KEY=...
+OPENROUTER_CHAT_MODEL=your-supported-model-id
+OPENROUTER_JUDGE_MODEL=your-supported-judge-model-id
+OPENROUTER_EMBEDDING_MODEL=openai/text-embedding-3-small
+OPENROUTER_STT_MODEL=your-supported-transcription-model-id
+OPENROUTER_TTS_MODEL=your-supported-speech-model-id
+OPENROUTER_TTS_VOICE=voice-supported-by-that-model
+```
+
+Also set a random `SESSION_SECRET` of at least 32 characters and a `TOKEN_ENCRYPTION_KEY` generated with:
+
+```sh
+uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+Keep secrets in `.env` or your deployment secret manager, never in the frontend. Rotating the encryption key without migrating existing connection records requires reconnecting integrations.
+
+Use **Connections & usage → Check configuration** to validate configured model IDs and structured-output support against OpenRouter catalogs. Catalog checks do not establish transcription accuracy, voice compatibility, or answer quality: run representative samples next. Chat models must support JSON response format. Embeddings must produce 1,536 dimensions; changing the model requires reindexing all documents into its embedding space.
+
+Do not reuse a demo database as your live candidate dataset. Use a separate database/storage environment. Live startup does not seed the demo account, and the demo sign-in endpoint is unavailable.
+
+### Google sign-in and tools
+
+See the [account setup guide](docs/account-setup.md) for console steps, scopes, environment values, and troubleshooting for Google and LangSmith.
+
+1. Create a Google Cloud OAuth web client; enable Gmail and Calendar APIs.
+2. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and the exact callback `http://localhost:8000/auth/google/callback` for local work.
+3. Configure your own account as an OAuth test user. Sign in first with identity scopes.
+4. In **Connections & usage**, connect Google to request Gmail read/send and Calendar event/availability permissions. Connect the same Google account used to sign in.
+5. Select and associate interview emails explicitly. The app does not continuously scan your inbox. Imported messages become opportunity-scoped evidence.
+
+Google tokens are encrypted at rest and refreshed server-side. Google verification requirements apply before broader distribution, particularly for restricted Gmail scopes. Testing-mode grants may expire and require reconnection.
+
+Replies are prepared by the user in v1, then presented in the approval inbox. Only the approved payload is sent. Preparation scheduling never moves recruiter-owned interview invitations. Replanning can update only the assistant's own verified preparation events.
+
+### GitHub
+
+Create a fine-grained token with read-only Contents access to selected repositories. Enter it in the app with an explicit `owner/repository` allowlist. Tokens are encrypted, never returned to the browser. Import a selected Markdown, text, Python, or JavaScript/TypeScript file. Content is pinned to a commit; nothing is executed or written to GitHub.
+
+Choose **Index repository** to queue a snapshot of the default branch at its current commit. Keep the folder field empty to index the repository or enter a directory such as `src` to split a larger import. An import supports up to 300 eligible files, 160 KB per file, and 8 MB total. The worker skips unsupported files, generated directories, and files with common credential patterns. Review the repository for sensitive content before indexing because eligible source text is sent to OpenRouter for embeddings. Check **Evidence library → Recent imports** for progress. Index again to pick up changes in the selected scope. See the [evidence ingestion guide](docs/ingestion.md) and [RAG evaluation guide](docs/rag-evaluation.md).
+
+### Voice
+
+The browser records an answer using `MediaRecorder`, then uploads it to the API. OpenRouter's dedicated transcription endpoint returns text. The candidate can correct it before submitting to LangGraph. The next question is generated as text, then optionally synthesized using OpenRouter's speech endpoint.
+
+Question playback is cached privately per candidate in the configured object store (MinIO with `STORAGE_BACKEND=s3`). The key includes the text actually sent to synthesis, model, voice, MP3 format, and cache version. Replaying it reuses the saved audio without another TTS call or usage record. PostgreSQL locks deduplicate simultaneous requests; failed generation is not cached. Cache entries survive API restarts and are removed after seven days by hourly worker cleanup. No additional cache service or credentials are needed. The authenticated speech response has `X-Speech-Cache: HIT` or `MISS`; HTTP responses remain `no-store`.
+
+Recordings are limited to five minutes and 10 MB. Successful transcription deletes the temporary recording and stores the original transcript separately from the submitted answer. Failed/abandoned audio expires after 24 hours through worker cleanup. This is turn-based voice; continuous streaming and barge-in are outside v1. Speech permissions require localhost or HTTPS.
+
+## Reliability and authorization
+
+- Authentication uses opaque, hashed, server-stored session tokens in HttpOnly cookies. OAuth state uses a separate signed session cookie.
+- The backend authorizes opportunity, round, document, source, session, and approval access before processing. Retrieval filters ownership and scope before ranking.
+- PostgreSQL advisory locks serialize candidate-wide workflows and scheduling mutations; row locks and versions protect submissions and approvals.
+- Every job has a unique submission key, lease, heartbeat, attempt counter, and retry deadline. Resuming uses the specific interrupt ID, preventing an old answer job from answering a new question.
+- Graph checkpoints use synchronous durability. Checkpoints, application records, and job state have different responsibilities.
+- Evaluation models select IDs from saved answer/code passages and the frozen rubric. The backend inserts original excerpts and rubric names into the report; generated quote text cannot replace them. Invalid references are rejected and use the worker's bounded retry policy. A failed final evaluation resumes from its checkpoint with all completed answers intact.
+- Evaluation contracts enumerate allowed evidence, rubric, turn, and source IDs. Each turn must have exactly one answer review. Scoring uses explicit 1–5 anchors; unknown/irrelevant responses cannot earn credit from generated example answers. The grader receives current questions, answers, and references rather than earlier reports. Expected answers are coaching examples, not confirmed company answer keys; project/behavioral examples use placeholders for unknown experience or metrics.
+- For an older report, open the completed session and select **Generate detailed answer review**. This queues a separate durable `mock-review` workflow, preserves the original report, and uses model credits when live. Repeated requests for the same source version reuse the existing review. The review uses the original frozen rubric and all saved answers; it does not repeat the interview.
+- External actions have a persisted ledger. Calendar creation uses a stable event ID. Updates verify assistant ownership. Unknown email sends are searched in Sent mail and never blindly resent; unresolved outcomes require manual inspection.
+- Replacing a document retires it from retrieval while preserving historical passages for saved citations.
+- Retrieved emails/documents are untrusted data. They cannot change tool authorization or approve actions.
+
+## Observability and evaluations
+
+```dotenv
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=...
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
+LANGSMITH_AGENT_ID=interviewops
+LANGSMITH_AGENT_ENVIRONMENT=local
+LANGSMITH_HIDE_INPUTS=true
+LANGSMITH_HIDE_OUTPUTS=true
+```
+
+Register an external agent in your LangSmith workspace first and use its actual identifier. The [account setup guide](docs/account-setup.md) explains obtaining a key and choosing a region. Remove legacy `LANGSMITH_PROJECT`, `LANGCHAIN_PROJECT`, and `LANGCHAIN_SESSION` settings when using agent/environment addressing. Existing project-based tracing remains supported by the SDK if used on its own. A tracing-only key cannot publish evaluation datasets or experiments; use a PAT or service key with those permissions for `--publish`.
+
+Traces include workflow stages and model metadata. Inputs/outputs are hidden by default because resumes and answers can contain personal data. For a synthetic-data experiment, you can explicitly disable hiding to inspect passage and answer text. Do not enable duplicate OpenRouter Broadcast tracing for the same model calls.
+
+The application records tokens, latency, request IDs, and returned costs. Speech endpoints do not always return token/cost metadata; those calls appear as unpriced, not free. Actual OpenRouter billing remains authoritative. No estimated dollar rate is silently applied to unknown costs.
+
+In **Connections & usage**, OpenRouter costs are grouped by model and operation. The request table includes the latest 200 records for the signed-in candidate. For eligible generation IDs, the app can fetch usage metadata directly from OpenRouter using its existing server-side key. Use the OpenRouter Activity link for account-wide spend.
+
+Run tests and the 30-query retrieval fixture experiment from `apps/api`:
+
+```sh
+uv run pytest -q
+uv run python -m interviewops.evaluate
+```
+
+For real model evaluation, use a separate live evaluation environment with the fixture documents ingested. The CLI's `--candidate-email` selects its owner. `--judge` enables paid OpenRouter judgment of passage relevance; `--publish` uploads the dataset and experiment to LangSmith. Only publish synthetic or explicitly approved evaluation data.
+
+```sh
+uv run python -m interviewops.evaluate --candidate-email your-test-account@example.com --judge --publish
+```
+
+The fixture corpus is intentionally small. A perfect demo retrieval score proves wiring, not production retrieval quality. Expand labeled examples and human-reviewed mock answers before quality claims. Product interview scores and engineering evaluation scores are different outputs.
+
+To run the backend suite against a **disposable** PostgreSQL database:
+
+```sh
+TEST_POSTGRES_URL=postgresql+psycopg://user:password@localhost:5432/interviewops_test TEST_CHECKPOINT_URL=postgresql://user:password@localhost:5432/interviewops_test uv run pytest -q
+```
+
+Tests drop/recreate application tables. Never point them at your working database. CI runs both SQLite and PostgreSQL variants, frontend type checks, and the production build.
+
+## Deployment and project structure
+
+```text
+apps/api/interviewops/   API, agents, graphs, retrieval, connectors, worker
+apps/api/migrations/     Alembic schema migrations
+apps/api/tests/          Authorization, retrieval, recovery, and action safety tests
+apps/api/evals/          Labeled retrieval fixtures
+apps/web/src/           Next.js application and shadcn-style UI primitives
+infra/compose.yaml      Database, object storage, migrations, API, worker, web
+docs/                   Architecture, demo, and dependency attribution
+```
+
+Deploy the provided containers to a host that supports persistent workers, PostgreSQL/pgvector, and S3-compatible storage. Configure HTTPS, `WEB_URL`, `API_URL`, Google callbacks, and `COOKIE_SECURE=true`. `NEXT_PUBLIC_API_URL` is a frontend **build-time** value. Run migrations before starting the API; keep API and worker versions aligned when changing graph state. Back up database and object storage together. Supply private network database/object-store endpoints and restrict infrastructure access.
+
+The implementation includes deployment packaging, not an automatically provisioned public environment. See [architecture](docs/architecture.md), [evidence ingestion](docs/ingestion.md), [demo script](docs/demo.md), [verification results](docs/verification.md), and [dependencies and contributions](docs/attribution.md).
+
+## Current boundaries
+
+- Six-turn English-oriented mocks; speech quality depends on the configured model and your recording conditions.
+- No live coding execution, recruiter-owned event changes, continuous voice, or automatic job applications.
+- Calendar proposals use a user-selected window, 9 am–8 pm local time, estimated task durations, upcoming rounds, and priorities. They are suggestions, not a general scheduling optimizer.
+- Unknown external outcomes require reconciliation; the app does not claim exactly-once execution.
+- Hosted integrations, PostgreSQL containers, LangSmith publishing, and live model quality must be exercised with configured services before submission.

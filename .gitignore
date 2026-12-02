@@ -1,0 +1,34 @@
+.env
+.env.*
+!/.env.example
+
+# Local application data and database files
+.data/
+/uploads/
+/apps/api/uploads/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Dependencies and caches
+.venv/
+.cache/
+.pnpm-store/
+node_modules/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+
+# Build and test output
+.next/
+/apps/web/out/
+/apps/web/next-env.d.ts
+coverage/
+test-results/
+playwright-report/
+.DS_Store
+*.tsbuildinfo
