@@ -8,7 +8,7 @@
 | Private source repository | Source, startup instructions, and tests are in the repository. | Keep it private through the hackathon and confirm the submitted link is accessible to authorized reviewers. Check the final CI run. |
 | Detailed README | [README](../README.md) covers the problem, core features, technology choices, and demo and live setup. | Confirm the README opens from the submitted revision. |
 | Architecture diagram | [Standalone SVG](architecture.svg) and [architecture notes](architecture.md). | Open the SVG at a readable size and point out the worker, graph, database, and external-action boundary. |
-| Demo video | [4:15 recording script](demo.md) with exact screens, narration, and fallbacks. | Record, check that the video is 2–5 minutes, and verify reviewer access to the uploaded video. |
+| Demo video | Your 2–5 minute walkthrough of the application. | Record, check that the video is 2–5 minutes, and verify reviewer access to the uploaded video. |
 | Optional frontend and hosting | The Next.js workspace is part of the working demo. The repository includes container deployment files. | Show the actual frontend. Use a hosted URL only if it has been provisioned and verified. |
 
 ## Judging proof to capture

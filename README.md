@@ -18,7 +18,7 @@ Open [127.0.0.1:3100](http://127.0.0.1:3100) and choose **Explore the demo**. Us
 2. Open **Mock interviews → Interview mode**, choose **Fieldwork AI** and **AI engineering**, then select **Start mock interview**. Submit a text answer to see how the next question uses it.
 3. Reload the page and open the same session under **Mock interviews → Your sessions**. Complete the six turns to see the rubric, question-by-question review, and follow-up practice tasks.
 
-[Architecture diagram](docs/architecture.svg) · [Architecture details](docs/architecture.md) · [Demo recording guide](docs/demo.md) · [Submission checklist](docs/submission-checklist.md) · [Evaluation guide](docs/rag-evaluation.md)
+[Architecture diagram](docs/architecture.svg) · [Architecture details](docs/architecture.md) · [Submission checklist](docs/submission-checklist.md) · [Evaluation guide](docs/rag-evaluation.md)
 
 ## What works
 
@@ -251,7 +251,7 @@ docs/                   Architecture, demo, and dependency attribution
 
 Deploy the provided containers to a host that supports persistent workers, PostgreSQL/pgvector, and S3-compatible storage. Configure HTTPS, `WEB_URL`, `API_URL`, Google callbacks, and `COOKIE_SECURE=true`. `NEXT_PUBLIC_API_URL` is a frontend **build-time** value. Run migrations before starting the API; keep API and worker versions aligned when changing graph state. Back up database and object storage together. Supply private network database/object-store endpoints and restrict infrastructure access.
 
-The packaged deployment requires a host, credentials, and persistent infrastructure. See the [architecture details](docs/architecture.md), [evidence ingestion](docs/ingestion.md), [demo script](docs/demo.md), [verification notes](docs/verification.md), and [dependencies and contributions](docs/attribution.md).
+The packaged deployment requires a host, credentials, and persistent infrastructure. See the [architecture details](docs/architecture.md), [evidence ingestion](docs/ingestion.md), [verification notes](docs/verification.md), and [dependencies and contributions](docs/attribution.md).
 
 ## Current boundaries
 
