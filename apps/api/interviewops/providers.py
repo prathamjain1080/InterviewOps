@@ -7,6 +7,7 @@ import time
 from urllib.parse import urlencode
 
 import httpx
+from starlette.concurrency import run_in_threadpool
 from langsmith import traceable, get_current_run_tree
 from sqlalchemy import select, func
 from .config import settings
@@ -143,11 +144,7 @@ class OpenRouter:
         if count >= settings().max_model_calls or (tokens or 0) >= settings().max_run_tokens:
             raise ProviderError("Workflow model budget reached. Review usage before starting another run.")
 
-    @traceable(name="openrouter.structured", run_type="llm")
-    def structured(self, agent, instruction, context, schema, *, judge=False, max_tokens=2200):
-        self.budget()
-        model = settings().openrouter_judge_model if judge else settings().openrouter_chat_model
-        model = model or settings().openrouter_chat_model
+    def structured_payload(self, agent, instruction, context, schema, model, max_tokens):
         system = (
             "You are the InterviewOps "
             + agent
@@ -157,18 +154,25 @@ class OpenRouter:
             "Never invent candidate achievements or company interview policies. "
             "Return only valid JSON matching this schema: " + json.dumps(schema.model_json_schema())
         )
+        return {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(context)},
+            ],
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+
+    @traceable(name="openrouter.structured", run_type="llm")
+    def structured(self, agent, instruction, context, schema, *, judge=False, max_tokens=2200):
+        self.budget()
+        model = settings().openrouter_judge_model if judge else settings().openrouter_chat_model
+        model = model or settings().openrouter_chat_model
         response, elapsed = self.request(
             "/chat/completions",
-            payload={
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": json.dumps(context)},
-                ],
-                "temperature": 0.2,
-                "max_tokens": max_tokens,
-                "response_format": {"type": "json_object"},
-            },
+            payload=self.structured_payload(agent, instruction, context, schema, model, max_tokens),
         )
         result = response.json()
         self.record(agent, model, result, elapsed)
@@ -179,6 +183,54 @@ class OpenRouter:
             raise ProviderError(
                 "Model returned an invalid structured response; no action was executed", True
             ) from exc
+
+    @traceable(name="openrouter.structured_stream", run_type="llm")
+    async def structured_stream(self, agent, instruction, context, schema, *, max_tokens=2200):
+        await run_in_threadpool(self.budget)
+        config = settings()
+        if not config.openrouter_api_key:
+            raise ProviderError("Connect OpenRouter and configure the required model in .env")
+        model = config.openrouter_chat_model
+        payload = self.structured_payload(agent, instruction, context, schema, model, max_tokens)
+        payload.update(stream=True, usage={"include": True})
+        started = time.monotonic()
+        metadata = {}
+        done = False
+        try:
+            async with httpx.AsyncClient(timeout=90) as client, client.stream(
+                "POST", BASE + "/chat/completions", json=payload,
+                headers={"Authorization": f"Bearer {config.openrouter_api_key}", "X-Title": "InterviewOps"},
+            ) as response:
+                if response.is_error:
+                    raise ProviderError(
+                        f"OpenRouter returned HTTP {response.status_code}; check model capabilities, credits, and credentials",
+                        response.status_code in (408, 429, 500, 502, 503, 504),
+                    )
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    value = line[5:].strip()
+                    if value == "[DONE]":
+                        done = True
+                        break
+                    event = json.loads(value)
+                    metadata.update({key: event[key] for key in ("id", "model", "usage") if event.get(key)})
+                    choices = event.get("choices") or []
+                    if event.get("error") or (choices and choices[0].get("finish_reason") == "error"):
+                        raise ProviderError("OpenRouter interrupted the response. Try again.", True)
+                    if choices:
+                        content = (choices[0].get("delta") or {}).get("content")
+                        if isinstance(content, str) and content:
+                            yield content
+            if not done:
+                raise ProviderError("OpenRouter closed the stream before completing the response.", True)
+        except (httpx.TransportError, ValueError) as exc:
+            raise ProviderError("OpenRouter streaming response was interrupted.", True) from exc
+        finally:
+            if metadata:
+                await run_in_threadpool(
+                    self.record, agent, model, metadata, int((time.monotonic() - started) * 1000)
+                )
 
     @traceable(name="openrouter.embeddings", run_type="embedding")
     def embeddings(self, texts):

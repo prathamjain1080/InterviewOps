@@ -447,18 +447,44 @@ def source(source_id: str, user=Depends(candidate)):
         }
 
 
-@app.post("/evidence/chat")
-def evidence_chat(body: EvidenceChatInput, user=Depends(candidate)):
-    from .evidence_chat import answer_from_evidence
-
+def evidence_chat_args(body, user):
     question = body.question.strip()
     if not question:
         raise HTTPException(422, "Enter a question")
     if body.opportunity_id is not None:
         with transaction() as db:
             owned(db, body.opportunity_id, user["id"], "opportunity")
-    args = (user["id"], body.opportunity_id, question, [turn.model_dump() for turn in body.history])
-    return answer_from_evidence(*args, repository=body.repository)
+    return user["id"], body.opportunity_id, question, [turn.model_dump() for turn in body.history]
+
+
+@app.post("/evidence/chat")
+def evidence_chat(body: EvidenceChatInput, user=Depends(candidate)):
+    from .evidence_chat import answer_from_evidence
+
+    return answer_from_evidence(*evidence_chat_args(body, user), repository=body.repository)
+
+
+@app.post("/evidence/chat/stream")
+def evidence_chat_stream(body: EvidenceChatInput, user=Depends(candidate)):
+    from contextlib import aclosing
+
+    from .evidence_chat import stream_evidence_answer
+
+    args = evidence_chat_args(body, user)
+
+    async def events():
+        stream = stream_evidence_answer(*args, repository=body.repository)
+        try:
+            async with aclosing(stream):
+                async for event in stream:
+                    yield json.dumps(event) + "\n"
+        except ProviderError as exc:
+            yield json.dumps({"type": "error", "message": str(exc)}) + "\n"
+
+    return StreamingResponse(
+        events(), media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/technical-memory")

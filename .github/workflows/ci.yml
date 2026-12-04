@@ -29,6 +29,8 @@ jobs:
           TEST_CHECKPOINT_URL: postgresql://interviewops:testonly@localhost:5432/interviewops_test
       - run: uv run python -m interviewops.evaluate
         working-directory: apps/api
+      - run: uv run python -m interviewops.evaluate_rag --stream
+        working-directory: apps/api
   frontend:
     runs-on: ubuntu-latest
     steps:

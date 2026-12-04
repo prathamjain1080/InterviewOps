@@ -20,9 +20,10 @@ import {
   Loader2,
   MessageSquare,
   RotateCcw,
+  Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { post, request } from "@/lib/api";
+import { API, request } from "@/lib/api";
 import {
   TechnicalMemory,
   type Note,
@@ -34,12 +35,109 @@ import styles from "./evidence-chat.module.css";
 type ChatAnswer = {
   answer: string;
   citations: string[];
+  source_labels?: Record<string, string>;
+  coverage?: {
+    repositories_considered: number;
+    repositories_searched?: number;
+    matched_repositories: string[];
+    matched_repository_count?: number;
+    unmatched_repositories?: string[];
+    truncated: boolean;
+  };
   memory_suggestions?: NoteData[];
 };
+type ChatEvent =
+  | { type: "status"; message: string }
+  | { type: "preview"; text: string }
+  | { type: "result"; result: ChatAnswer }
+  | { type: "error"; message: string };
+
+function ReplyText({ text }: { text: string }) {
+  return text.split(/^```[^\n]*\n|^```[ 	]*$/m).map((part, index) =>
+    index % 2 ? (
+      <pre key={index} tabIndex={0}>
+        <code>{part.trimEnd()}</code>
+      </pre>
+    ) : (
+      part.trim() && (
+        <p key={index}>
+          {part
+            .trim()
+            .split(/(`[^`\n]+`)/)
+            .map((piece, pieceIndex) =>
+              pieceIndex % 2 ? (
+                <code key={pieceIndex}>{piece.slice(1, -1)}</code>
+              ) : (
+                piece
+              ),
+            )}
+        </p>
+      )
+    ),
+  );
+}
+
+async function readReply(
+  payload: unknown,
+  signal: AbortSignal,
+  onEvent: (event: ChatEvent) => void,
+) {
+  const response = await fetch(`${API}/evidence/chat/stream`, {
+    method: "POST",
+    credentials: "include",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(
+      typeof error?.detail === "string"
+        ? error.detail
+        : "Couldn’t start the reply. Try again.",
+    );
+  }
+  if (!response.body)
+    throw new Error("This browser could not open the response stream.");
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let result: ChatAnswer | undefined;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (line.trim()) {
+          const event: ChatEvent = JSON.parse(line);
+          if (event.type === "error") throw new Error(event.message);
+          if (event.type === "result") result = event.result;
+          else onEvent(event);
+        }
+        newline = buffer.indexOf("\n");
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  if (!result)
+    throw new Error("The reply was interrupted. Send your question again.");
+  return result;
+}
+
 type ChatTurn = ChatAnswer & { question: string };
 type Opportunity = { id: string; role?: string; company?: string };
 type SourceDocument = { opportunity_id?: string; repository?: string };
 const starters = [
+  {
+    icon: GitBranch,
+    title: "Compare authentication across projects",
+    question:
+      "Which authentication mechanisms do I use across all my projects? Cite the implementation in each repository and tell me where indexed evidence is inconclusive.",
+  },
   {
     icon: Code2,
     title: "Explain a project decision",
@@ -72,7 +170,7 @@ export function EvidenceChat({
 }: {
   opportunities: Opportunity[];
   documents: SourceDocument[];
-  citations: (ids?: string[]) => ReactNode;
+  citations: (ids?: string[], labels?: Record<string, string>) => ReactNode;
   demo: boolean;
   visible: boolean;
   refreshUsage: () => Promise<void>;
@@ -87,6 +185,11 @@ export function EvidenceChat({
   >({});
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("");
+  const [preview, setPreview] = useState("");
+  const [stage, setStage] = useState("");
+  const controller = useRef<AbortController | null>(null);
+  const followTail = useRef(true);
+  useEffect(() => () => controller.current?.abort(), []);
   const [error, setError] = useState("");
   const [notes, setNotes] = useState<Note[]>([]);
   const [noteLoading, setNoteLoading] = useState(true);
@@ -144,43 +247,65 @@ export function EvidenceChat({
 
   useEffect(() => {
     const log = transcript.current;
-    if (visible && tab === "chat" && log && (turnCount || pending))
+    if (
+      visible &&
+      tab === "chat" &&
+      log &&
+      followTail.current &&
+      (turnCount || pending)
+    )
       log.scrollTop = log.scrollHeight;
-  }, [visible, tab, scopeKey, turnCount, pending]);
+  }, [visible, tab, scopeKey, turnCount, pending, preview]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const question = draft.trim();
-    if (!question || pending) return;
+    if (!question || controller.current) return;
     setError("");
     setPending(question);
+    setStage("Searching your evidence");
+    setPreview("");
+    followTail.current = true;
+    const abort = new AbortController();
+    controller.current = abort;
     try {
-      const result = await post<ChatAnswer>("/evidence/chat", {
-        question,
-        opportunity_id: scope || null,
-        repository: repository || null,
-        history: turns
-          .slice(-4)
-          .map(({ question, answer }) => ({ question, answer })),
-      });
+      const result = await readReply(
+        {
+          question,
+          opportunity_id: scope || null,
+          repository: repository || null,
+          history: turns
+            .slice(-4)
+            .map(({ question, answer }) => ({ question, answer })),
+        },
+        abort.signal,
+        (event) => {
+          if (event.type === "status") setStage(event.message);
+          if (event.type === "preview") setPreview(event.text);
+        },
+      );
       setConversations((current) => ({
         ...current,
         [scopeKey]: [...(current[scopeKey] ?? []), { question, ...result }],
       }));
       setDraft("");
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Couldn’t get a reply. Try again.",
-      );
+      if (!abort.signal.aborted)
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Couldn’t get a reply. Try again.",
+        );
     } finally {
+      controller.current = null;
       setPending("");
+      setPreview("");
       void refreshUsage().catch(() => {});
     }
   }
 
   function changeScope(opportunityId: string, repo: string) {
+    followTail.current = true;
     setSelectedScope(opportunityId);
     setSelectedRepo(repo);
     setDraft("");
@@ -188,7 +313,7 @@ export function EvidenceChat({
   }
 
   return (
-    <div hidden={!visible}>
+    <div className={styles.chatSurface} hidden={!visible}>
       <div className="page-heading">
         <div>
           <h1>Evidence chat</h1>
@@ -320,15 +445,8 @@ export function EvidenceChat({
             </header>
             {!turnCount && !pending && (
               <div className={styles.starters}>
-                <h2>
-                  What can your work
-                  <br />
-                  show an interviewer?
-                </h2>
-                <p>
-                  Start with a project, an achievement, or a skill you want to
-                  strengthen.
-                </p>
+                <h2>Ask about your evidence</h2>
+                <p>Search your repositories, documents, and technical notes.</p>
                 <div>
                   {starters.map(({ icon: Icon, title, question }) => (
                     <button
@@ -350,7 +468,12 @@ export function EvidenceChat({
               className={styles.transcript}
               hidden={!turnCount && !pending}
               ref={transcript}
-              role="log"
+              onScroll={(event) => {
+                const log = event.currentTarget;
+                followTail.current =
+                  log.scrollHeight - log.scrollTop - log.clientHeight < 90;
+              }}
+              role="region"
               aria-label="Messages"
               tabIndex={turnCount || pending ? 0 : -1}
             >
@@ -362,10 +485,44 @@ export function EvidenceChat({
                   </div>
                   <div className={styles.reply}>
                     <strong>InterviewOps</strong>
-                    <p>{turn.answer}</p>
+                    <ReplyText text={turn.answer} />
+                    {turn.coverage && (
+                      <details className={styles.coverage}>
+                        <summary>
+                          Repository coverage ·{" "}
+                          {turn.coverage.matched_repository_count ??
+                            turn.coverage.matched_repositories.length}{" "}
+                          with matching evidence
+                        </summary>
+                        <p>
+                          {turn.coverage.repositories_searched ??
+                            turn.coverage.repositories_considered}{" "}
+                          of {turn.coverage.repositories_considered} indexed
+                          repositories searched.
+                        </p>
+                        {turn.coverage.matched_repositories.length > 0 && (
+                          <p>
+                            Matches:{" "}
+                            {turn.coverage.matched_repositories.join(", ")}
+                          </p>
+                        )}
+                        {!!turn.coverage.unmatched_repositories?.length && (
+                          <p>
+                            Evidence inconclusive:{" "}
+                            {turn.coverage.unmatched_repositories.join(", ")}
+                          </p>
+                        )}
+                        {turn.coverage.truncated && (
+                          <p>
+                            Search reached its limit. Select a repository to
+                            investigate further.
+                          </p>
+                        )}
+                      </details>
+                    )}
                     {turn.citations.length > 0 ? (
                       <div className={styles.references}>
-                        {citations(turn.citations)}
+                        {citations(turn.citations, turn.source_labels)}
                       </div>
                     ) : (
                       <button className="text-button" onClick={openLibrary}>
@@ -421,9 +578,14 @@ export function EvidenceChat({
                     <strong>Your question</strong>
                     <p>{pending}</p>
                   </div>
-                  <div className={styles.progress}>
-                    <Loader2 className="spin" size={16} /> Searching your
-                    evidence…
+                  <div className={styles.reply}>
+                    <div className={styles.progress} role="status">
+                      <Loader2 className="spin" size={16} />
+                      {preview
+                        ? "Drafting · checking sources when complete"
+                        : stage}
+                    </div>
+                    {preview && <ReplyText text={preview} />}
                   </div>
                 </div>
               )}
@@ -452,9 +614,19 @@ export function EvidenceChat({
                     ? "Demo replies quote retrieved passages."
                     : "Ctrl / ⌘ + Enter to send"}
                 </span>
-                <Button type="submit" disabled={!draft.trim() || !!pending}>
-                  <ArrowUp size={16} /> Send question
-                </Button>
+                {pending ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => controller.current?.abort()}
+                  >
+                    <Square size={14} /> Stop reply
+                  </Button>
+                ) : (
+                  <Button type="submit" disabled={!draft.trim()}>
+                    <ArrowUp size={16} /> Send question
+                  </Button>
+                )}
               </div>
               {error && (
                 <p className={styles.error} role="alert">

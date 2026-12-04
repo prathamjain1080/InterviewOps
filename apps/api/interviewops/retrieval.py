@@ -4,7 +4,7 @@ import math
 import re
 from collections import defaultdict
 from pypdf import PdfReader
-from sqlalchemy import select, or_, delete, func, literal_column
+from sqlalchemy import select, or_, delete, func, literal_column, case
 from langsmith import traceable
 from pydantic import BaseModel
 from .config import settings
@@ -189,20 +189,30 @@ def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=N
     query_terms = terms(query) - COMMON_QUERY_WORDS
     with transaction() as db:
         filenames = []
-        if repository:
-            # Exact identifier/path matches complement cosine ranking for code questions.
-            tokens = sorted((t for t in query_terms if len(t) >= 4), key=lambda t: (-len(t), t))[:8]
-            if tokens:
-                path = func.lower(Chunk.source["path"].as_string())
-                filenames = db.scalars(
-                    select(Chunk)
-                    .where(*scope, or_(*(path.contains(t, autoescape=True) for t in tokens)))
-                    .order_by(Chunk.document_id, Chunk.id)
-                    .limit(12)
-                ).all()
+        paths = list(dict.fromkeys(re.findall(
+            r"[a-z0-9_./-]+\.(?:[a-z][a-z0-9]{0,9})\b", query.lower()
+        )))[:8]
+        tokens = paths or sorted(
+            (term for term in query_terms if len(term) >= 4),
+            key=lambda term: (-len(term), term),
+        )[:8]
+        if tokens:
+            path = func.lower(Chunk.source["path"].as_string())
+            matches = [path.contains(token, autoescape=True) for token in tokens]
+            filenames = db.scalars(
+                select(Chunk)
+                .where(*scope, or_(*matches))
+                .order_by(
+                    sum(case((match, 1), else_=0) for match in matches).desc(),
+                    Chunk.document_id, Chunk.id,
+                )
+                .limit(16)
+            ).all()
         if engine.dialect.name == "postgresql" and not settings().demo:
             config = literal_column("'english'::regconfig")
-            tsquery = func.plainto_tsquery(config, query)
+            # Match technical terms independently so conversational wording doesn't erase lexical hits.
+            lexemes = sorted(query_terms, key=lambda term: (-len(term), term))[:20]
+            tsquery = func.to_tsquery(config, " | ".join(lexemes))
             document = func.to_tsvector(config, Chunk.content)
             lexical = db.scalars(
                 select(Chunk)
@@ -226,11 +236,19 @@ def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=N
             )[:20]
             semantic = []
         scores, chunks = defaultdict(float), {}
-        for ranking in (lexical, semantic, filenames):
+        for ranking, weight in ((lexical, 1), (semantic, 1), (filenames, 2 if paths else 1)):
             for rank, chunk in enumerate(ranking):
-                scores[chunk.id] += 1 / (60 + rank + 1)
+                scores[chunk.id] += weight / (60 + rank + 1)
                 chunks[chunk.id] = chunk
-        ordered = sorted(scores, key=scores.get, reverse=True)[:12]
+        ordered = []
+        per_document = defaultdict(int)
+        for key in sorted(scores, key=scores.get, reverse=True):
+            document_id = chunks[key].document_id
+            if per_document[document_id] < (6 if repository or paths else 3):
+                ordered.append(key)
+                per_document[document_id] += 1
+            if len(ordered) == 16:
+                break
         evidence = [
             {
                 "id": key,

@@ -533,3 +533,128 @@
     flex-wrap: wrap;
   }
 }
+
+/* Conversation grid */
+.chatSurface {
+  --chat-rule: #dcdce3;
+  --chat-accent: #002fa7;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+.chatSurface .workspace {
+  background: #fff;
+  border: 1px solid var(--chat-rule);
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(205px, 248px);
+}
+
+.chatSurface .chat,
+.chatSurface .context {
+  border: 0;
+  border-radius: 0;
+}
+
+.chatSurface .context {
+  align-self: stretch;
+  border-left: 1px solid var(--chat-rule);
+  background: #f7f7f8;
+}
+
+.chatSurface
+  :is(
+    .tabs,
+    .chatHead,
+    .sideSection,
+    .starters > div,
+    .starters button,
+    .turn,
+    .composer
+  ) {
+  border-color: var(--chat-rule);
+}
+
+.chatSurface .tabs button[aria-pressed="true"] {
+  color: var(--chat-accent);
+  border-color: var(--chat-accent);
+}
+
+.chatSurface
+  :is(.chatHead svg, .starters button svg, .sideAction, .reply > strong) {
+  color: var(--chat-accent);
+}
+
+.chatSurface .starters {
+  min-height: 290px;
+  padding-block: 34px;
+}
+
+.chatSurface :is(.question, .composer) {
+  background: #f7f7f8;
+}
+
+.chatSurface .question {
+  padding: 12px 16px;
+  border-color: var(--chat-accent);
+}
+
+.chatSurface .transcript {
+  overscroll-behavior: contain;
+}
+
+.chatSurface .reply pre {
+  max-width: 100%;
+  margin: 10px 0;
+  padding: 14px;
+  background: #f7f7f8;
+  border: 1px solid var(--chat-rule);
+  overflow: auto;
+  font-size: 13px;
+}
+
+.chatSurface .reply p > code {
+  padding: 1px 3px;
+  background: #f7f7f8;
+  border: 1px solid var(--chat-rule);
+  font-size: 0.9em;
+}
+
+.chatSurface .composer :global(.primary) {
+  background: var(--chat-accent);
+}
+
+@media (max-width: 900px) {
+  .chatSurface .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "context" "chat";
+  }
+
+  .chatSurface .context {
+    border-left: 0;
+    border-bottom: 1px solid var(--chat-rule);
+  }
+}
+
+.references :global(.citations) button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.coverage {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--chat-rule);
+  background: #f7f7f8;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.coverage summary {
+  cursor: pointer;
+  color: var(--chat-accent);
+}
+
+.coverage p {
+  margin: 6px 0 0;
+}

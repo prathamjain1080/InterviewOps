@@ -1,5 +1,7 @@
+import pytest
+
 from interviewops import evidence_chat
-from interviewops.evaluate_rag import Case, evaluate, evaluate_case
+from interviewops.evaluate_rag import Case, evaluate, evaluate_case, synthetic_suite
 from interviewops.providers import OpenRouter
 
 
@@ -73,3 +75,50 @@ def test_independent_judge_can_fail_a_valid_citation(monkeypatch):
     assert row["citation_source_precision"] == 1
     assert row["judge"]["correctness"] == 1
     assert not row["passed"]
+
+
+def test_optional_support_improves_precision_without_satisfying_required_recall(monkeypatch):
+    monkeypatch.setattr(
+        evidence_chat,
+        "retrieve",
+        lambda *args, **kwargs: [{"id": "support", "content": "The outbox is replayed on restart."}],
+    )
+    monkeypatch.setattr(evidence_chat, "memory_evidence", lambda *args, **kwargs: [])
+    row = evaluate_case(
+        Case(
+            "support-only",
+            "owner",
+            "What does the outbox do?",
+            ("required-source",),
+            supporting_sources=("optional-source",),
+        ),
+        {"support": "optional-source"},
+    )
+    assert row["citation_source_precision"] == 1
+    assert row["citation_source_recall"] == 0
+    assert not row["passed"]
+
+
+def test_selecting_one_case_returns_one_result():
+    report = evaluate(case_name="compare-auth-across-repositories")
+    assert report["cases"] == report["passed"] == 1
+    assert report["results"][0]["case"] == "compare-auth-across-repositories"
+
+
+def test_unknown_case_fails():
+    with pytest.raises(SystemExit, match="Unknown evaluation case for this mode: imaginary"):
+        evaluate(case_name="imaginary")
+
+
+def test_code_path_can_retrieve_three_implementation_files_and_prototype_note():
+    cases, labels = synthetic_suite(include_synthesis=True)
+    case = next(case for case in cases if case.name == "reindex-code-path")
+    context = evidence_chat.prepare_evidence(case.owner, None, case.question, [], case.repository)
+    passages_by_label = {labels[item["id"]]: item["content"] for item in context.passages}
+
+    assert set(case.expected_sources) == {"cedarqueue-route", "cedarqueue-session", "cedarqueue-store"}
+    assert "req.session.tenantId" in passages_by_label["cedarqueue-route"]
+    assert "sendStatus(403)" in passages_by_label["cedarqueue-session"]
+    assert "DO NOTHING" in passages_by_label["cedarqueue-store"]
+    assert case.supporting_sources == ("cedarqueue-prototype",)
+    assert "Archived prototype proposal" in passages_by_label["cedarqueue-prototype"]

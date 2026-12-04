@@ -409,17 +409,21 @@ export default function Home() {
       .catch((e) => setError(e.message))
       .finally(() => setSourceLoading(false));
   };
-  const citations = (ids?: string[]) =>
+  const citations = (ids?: string[], labels?: Record<string, string>) =>
     ids?.length ? (
       <span className="citations">
         {ids.map((id, i) => (
           <button
             key={id}
             onClick={() => displaySource(id)}
-            aria-label={`Open source ${i + 1}`}
+            aria-label={
+              labels?.[id]
+                ? `Open source ${i + 1}: ${labels[id]}`
+                : `Open source ${i + 1}`
+            }
           >
             <span className="source-index">{i + 1}</span>
-            Source
+            {labels?.[id] || "Source"}
           </button>
         ))}
       </span>

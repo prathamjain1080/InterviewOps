@@ -78,3 +78,32 @@ def test_live_chat_rewrites_followups_and_requires_grounding(client, monkeypatch
         assert response.json()["answer"] == "The outbox stores pending eviction work."
     else:
         assert "The outbox stores pending eviction work." not in response.text
+
+
+@pytest.mark.parametrize("citation", ["source", "invented"])
+def test_chat_stream_previews_then_validates_citations(client, monkeypatch, citation):
+    import json
+
+    from interviewops import evidence_chat
+
+    monkeypatch.setattr(
+        evidence_chat,
+        "prepare_evidence",
+        lambda *args: evidence_chat.ChatContext([{"id": "source", "content": "Use a durable outbox."}], {}),
+    )
+
+    async def chunks(*args, **kwargs):
+        yield '{"answer":"Use a'
+        yield ' durable outbox.","citations":["' + citation + '"]}'
+
+    monkeypatch.setattr(evidence_chat.OpenRouter, "structured_stream", chunks)
+    response = client.post("/evidence/chat/stream", json={"question": "How are retries stored?"})
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.iter_lines()]
+    assert events[2] == {"type": "preview", "text": "Use a"}
+    assert events[3] == {"type": "preview", "text": "Use a durable outbox."}
+    if citation == "source":
+        assert events[-1]["type"] == "result"
+        assert events[-1]["result"]["citations"] == ["source"]
+    else:
+        assert events[-1]["type"] == "error"
