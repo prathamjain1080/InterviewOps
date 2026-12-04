@@ -1,6 +1,6 @@
 # Implementation verification
 
-Verified locally during implementation:
+The items below include historical implementation checks. The submission rehearsal uses the isolated PostgreSQL and MinIO demo stack.
 
 | Check | Result |
 | --- | --- |
@@ -27,7 +27,19 @@ The retrieval fixture score is not a production-quality claim: the corpus is sma
 
 Automated tests use controlled model responses and make no paid calls. The approved live recovery above used the account's configured OpenRouter models. This functional check does not establish assessment quality. Speech accuracy and voice compatibility, Google sign-in/consent/refresh flows, live Gmail/Calendar/GitHub actions, and publishing experiments to hosted LangSmith remain outside this verification. No real outbound email or calendar actions were executed during these checks.
 
-Frontend, API, and worker deployment images build successfully. The per-question coaching feature was checked with fixtures and a separate no-credentials demo; its live model quality has not been benchmarked. No public deployment or remote repository was created.
+The frontend, API, and worker images build successfully. The GitHub source repository is private. The reviewer demo is verified locally and runs from the included Compose configuration.
+
+## Submission RAG verification
+
+- The judged live synthetic baseline passed 15 of 15 cases using GPT-4o Mini for answers and GPT-4.1 Mini as a separate judge. A subsequent code-flow case passed when run separately after tightening the citation contract. These are separate runs.
+- An eight-question benchmark on two candidate-owned indexed repositories passed four cases in the initial automated run and five after source review. Three targeted retests subsequently passed after changes to symbol discovery, source ranking, and abstention. This targeted rerun is not a new eight-question score. The personal questions, code snippets, and reports stay in local storage.
+
+## Submission rehearsal
+
+- The isolated Docker demo reached a cited preparation brief, resumed the same mock after a browser reload and worker restart, completed six interview turns, and opened the per-question debrief and Practice mode in the browser.
+- The demo calendar action stayed pending for approval, rejected a repeated approval, and finished as simulated. No calendar was changed.
+- The latest SQLite run passed 94 tests with one PostgreSQL-only skip. The isolated PostgreSQL run before the budget recovery patch passed 94 tests. The offline streaming RAG suite passed 14 of 14 cases.
+- The budget recovery regression verifies that an exhausted run stays failed until the configured limits allow another attempt, then resumes with its saved answer intact.
 
 Screenshot: [saved mock session](screenshots/mock-session.jpg).
 

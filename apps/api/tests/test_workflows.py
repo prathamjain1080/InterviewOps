@@ -139,3 +139,34 @@ def test_replanning_supersedes_pending_tasks(client, opportunity):
     tasks = [r for r in client.get("/dashboard").json()["records"] if r["kind"] == "task"]
     assert len([t for t in tasks if t["status"] == "todo"]) == 3
     assert len([t for t in tasks if t["status"] == "superseded"]) == 3
+
+
+def test_budget_retry_waits_for_headroom_and_resumes_saved_checkpoint(client, opportunity, monkeypatch):
+    from interviewops.config import settings
+    from interviewops.db import Usage
+    from interviewops.providers import WORKFLOW_BUDGET_ERROR
+
+    run = client.post("/mocks", json={"opportunity_id": opportunity["id"]}).json()
+    drain()
+    path = f"/runs/{run['id']}"
+    saved = client.get(path).json()
+    client.post(
+        path + "/resume",
+        json={"value": "Use a durable idempotency key", "expected_version": saved["version"]},
+    )
+    drain()
+    with transaction() as db:
+        record = db.get(Record, run["id"])
+        record.data = {**record.data, "status": "failed", "error": WORKFLOW_BUDGET_ERROR}
+        db.add(Usage(owner_id=record.owner_id, run_id=record.id, agent="mock-interviewer", model="test",
+                     input_tokens=100, output_tokens=1, latency_ms=10))
+        version = record.version
+    monkeypatch.setattr(settings(), "max_run_tokens", 101)
+    assert client.post(path + "/retry", json={"expected_version": version}).status_code == 409
+    assert client.get(path).json()["version"] == version
+    monkeypatch.setattr(settings(), "max_run_tokens", 200)
+    assert client.post(path + "/retry", json={"expected_version": version}).status_code == 200
+    drain()
+    recovered = client.get(path).json()
+    assert recovered["status"] == "waiting"
+    assert len(recovered["answers"]) == 1

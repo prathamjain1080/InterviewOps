@@ -134,7 +134,14 @@ class Specialists:
         return self.call(
             "preparation-planner",
             "Build at most 5 actionable preparation tasks based on evidence, brief, and any mock feedback. Estimates are suggestions, not calendar reservations.",
-            context,
+            {
+                key: context[key]
+                for key in ("track", "opportunity", "evidence", "brief", "research", "clarification", "feedback")
+                if key in context
+            } | ({"evaluation": {
+                key: context["evaluation"][key]
+                for key in ("summary", "strengths", "improvements", "citations")
+            }} if context.get("evaluation") else {}),
             Preparation,
         )
 
@@ -158,10 +165,35 @@ class Specialists:
                 competency=RUBRICS[context["track"]][(n // 2) % 4],
                 citations=[e["id"] for e in context["evidence"][:1]],
             ).model_dump()
+        # Keep the complete transcript in the checkpoint. Only the interviewer prompt is bounded.
+        interviewer_context = {
+            "track": context["track"],
+            "rubric": context["rubric"],
+            "opportunity": {
+                key: str(context["opportunity"].get(key, ""))[:1800]
+                for key in ("role", "company", "job_description")
+            },
+            "feedback": [
+                item for report in context.get("feedback", [])[-3:]
+                for item in report.get("improvements", [])[:3] if isinstance(item, str)
+            ][:9],
+            "evidence": [
+                {**evidence, "content": evidence["content"][:1800]}
+                for evidence in context["evidence"][:4]
+            ],
+            "answers": [
+                {
+                    "question": response["question"]["question"],
+                    "answer": response["answer"][:(2400 if index == len(answers) - 1 else 500)],
+                    "code": response.get("code", "")[:2000] if index == len(answers) - 1 else "",
+                }
+                for index, response in enumerate(answers)
+            ],
+        }
         result = self.call(
             "mock-interviewer",
             "Ask exactly one question. Adapt to the last answer and previous weaknesses. Follow up on vague claims; don't reveal ideal answers or scores. At most one follow-up per core question and two follow-ups total. Cover the frozen rubric; do not claim company-specific questions are confirmed.",
-            context,
+            interviewer_context,
             Question,
         )
         followups = sum(bool(a["question"].get("is_followup")) for a in answers)

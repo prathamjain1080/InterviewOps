@@ -14,6 +14,7 @@ from .config import settings
 from .db import Usage, transaction
 
 BASE = "https://openrouter.ai/api/v1"
+WORKFLOW_BUDGET_ERROR = "Workflow model budget reached."
 GENERATION_LABELS = (
     "model", "provider_name", "router", "service_tier", "finish_reason", "native_finish_reason",
 )
@@ -142,7 +143,10 @@ class OpenRouter:
                 )
             ).one()
         if count >= settings().max_model_calls or (tokens or 0) >= settings().max_run_tokens:
-            raise ProviderError("Workflow model budget reached. Review usage before starting another run.")
+            raise ProviderError(
+                f"{WORKFLOW_BUDGET_ERROR} Your saved progress is intact. "
+                "The configured limit must allow more usage before this run can continue."
+            )
 
     def structured_payload(self, agent, instruction, context, schema, model, max_tokens):
         system = (

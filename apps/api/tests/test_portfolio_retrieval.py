@@ -94,3 +94,19 @@ def test_ordinary_project_question_does_not_switch_to_portfolio_mode(client):
 
     assert not coverage["is_portfolio_question"]
     assert coverage["named_repository"] is None
+
+
+def test_portfolio_auth_ranks_implementation_before_a_deployment_proposal(client):
+    owner = client.get("/auth/me").json()["id"]
+    repo = "engineer/portal"
+    for index in range(4):
+        project(
+            owner, repo, f"docs/research/alternative-{index}.md",
+            "Proposal: authentication via OAuth, JWT, Auth0, Supabase.Auth or Clerk.",
+        )
+    source = "src/security/ApiJwtFilter.java"
+    project(owner, repo, source, "class ApiJwtFilter { Token authenticate() { return validate(); } }")
+    question = "Which authentication did I use across all my projects?"
+
+    evidence, _ = discover_project_evidence(owner, None, question, question)
+    assert evidence[0]["source"]["path"] == source

@@ -2,6 +2,8 @@
 
 from contextlib import aclosing
 from dataclasses import dataclass
+import re
+from pathlib import PurePosixPath
 
 from langsmith import traceable
 from pydantic_core import from_json
@@ -9,13 +11,20 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from .config import settings
-from .portfolio_retrieval import discover_project_evidence
+from .portfolio_retrieval import (
+    IMPLEMENTATION_EXTENSIONS,
+    discover_project_evidence,
+    lookup_code_symbols,
+    requested_symbols,
+)
 from .providers import OpenRouter, ProviderError
 from .retrieval import COMMON_QUERY_WORDS, retrieve, terms, validate_citations
 from .schemas import TechnicalMemoryInput
 from .technical_memory import memory_evidence
 
 NO_EVIDENCE = "I couldn't find enough evidence to answer. Try a more specific question, switch to the relevant opportunity, or upload a related document."
+LOCATE_IMPLEMENTATION = re.compile(r"\b(?:where|show|find|locate|point me)\b", re.IGNORECASE)
+MEMBER_CALL = re.compile(r"\b([a-z][a-zA-Z0-9]*)\.[a-zA-Z_]\w*\(")
 
 
 class SearchQuery(BaseModel):
@@ -36,6 +45,19 @@ class ChatContext:
     passages: list[dict]
     coverage: dict
     immediate: EvidenceChatAnswer | None = None
+    symbol_sources: dict | None = None
+
+
+def companion_symbols(passages, named):
+    references = {}
+    for passage in passages:
+        for call in MEMBER_CALL.findall(passage["content"]):
+            if call.islower():
+                continue
+            candidate = call[0].upper() + call[1:]
+            if candidate not in named:
+                references[candidate] = references.get(candidate, 0) + 1
+    return sorted(references, key=lambda name: (-references[name], name))[:6]
 
 
 @traceable(name="evidence_chat.retrieve")
@@ -58,6 +80,16 @@ def prepare_evidence(owner, opportunity_id, question, history, repository):
         owner, opportunity_id, question, query, repository=repository
     )
     selected_repo = repository or coverage.get("named_repository")
+    symbols = requested_symbols(question, selected_repo) if selected_repo else []
+    symbol_hits = lookup_code_symbols(owner, opportunity_id, selected_repo, symbols) if symbols else {}
+    if len(symbols) == 1 and not symbol_hits and LOCATE_IMPLEMENTATION.search(question):
+        return ChatContext([], coverage, EvidenceChatAnswer(
+            answer=(
+                f"I could not verify `{symbols[0]}` in the indexed implementation of `{selected_repo}`. "
+                "It may be outside the indexed snapshot or part of a different repository."
+            ),
+            citations=[],
+        ))
     if coverage["is_portfolio_question"] and not repository:
         indexed_passages = discovered
     else:
@@ -66,7 +98,12 @@ def prepare_evidence(owner, opportunity_id, question, history, repository):
             if selected_repo
             else retrieve(owner, opportunity_id, query)
         )
-        indexed_passages = list({item["id"]: item for item in [*hybrid, *discovered]}.values())[:12]
+        if symbol_hits:
+            companions = companion_symbols([*symbol_hits.values(), *hybrid[:3]], symbols)
+            symbol_hits.update(lookup_code_symbols(owner, opportunity_id, selected_repo, companions))
+        indexed_passages = list({
+            item["id"]: item for item in [*symbol_hits.values(), *hybrid, *discovered]
+        }.values())[:12]
     profile = memory_evidence(owner, opportunity_id, query)
     passages = [*indexed_passages, *profile]
     if not passages:
@@ -95,7 +132,9 @@ def prepare_evidence(owner, opportunity_id, question, history, repository):
         )
         return ChatContext(passages, coverage, reply)
 
-    return ChatContext(passages, coverage)
+    return ChatContext(
+        passages, coverage, symbol_sources={symbol: item["id"] for symbol, item in symbol_hits.items()},
+    )
 
 
 ANSWER_INSTRUCTION = (
@@ -104,8 +143,12 @@ ANSWER_INSTRUCTION = (
     "files and named symbols, including relevant edge cases. For questions about how components interact, connect "
     "evidence from different files when available. Use short paragraphs or lists and fenced code snippets if useful. "
     "Always write the citations field. For a substantive answer, copy the exact id values of the passages "
-    "that support it. Follow imports and calls across the supplied code. Prefer current implementation over "
-    "archived or proposed behavior. Answer any supported part and state remaining gaps. Use an empty citations "
+    "that support it. Follow imports and calls across the supplied code. Cite the defining file for any "
+    "requested symbol whose implementation you explain, including companion definitions supplied in symbol_sources. "
+    "Do not accept assumptions in the question as facts. A proposed or researched feature must remain described "
+    "as a proposal, in a distinct statement from implemented features, even if the question assumes it was used. "
+    "Confirm current application login only from implementation evidence and distinguish it from outbound API "
+    "credentials. Answer any supported part and state remaining gaps. Use an empty citations "
     "list only when none of the question can be answered from the passages. "
     "Separate observed repository behavior from personal ownership. Use candidate-authored notes and resume evidence "
     "for skills and achievements. Identify mock feedback as observations, with dates when available. Technical "
@@ -124,7 +167,17 @@ def finalize_answer(result, passages):
 
 
 def model_context(question, history, context):
-    payload = {"question": question, "conversation": history, "passages": context.passages}
+    passages = []
+    for item in context.passages:
+        path = item.get("source", {}).get("path")
+        if path:
+            suffix = PurePosixPath(path).suffix.lower()
+            kind = "source code" if suffix in IMPLEMENTATION_EXTENSIONS else "documentation or configuration"
+            item = {**item, "evidence_kind": kind}
+        passages.append(item)
+    payload = {"question": question, "conversation": history, "passages": passages}
+    if context.symbol_sources:
+        payload["symbol_sources"] = context.symbol_sources
     if context.coverage.get("is_portfolio_question"):
         payload["repository_coverage"] = context.coverage
     return payload

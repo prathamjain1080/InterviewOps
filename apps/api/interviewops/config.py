@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     data_dir: str = ".data"
     max_upload_bytes: int = 10 * 1024 * 1024
     max_model_calls: int = 35
-    max_run_tokens: int = 80000
+    max_run_tokens: int = 160000
 
     @property
     def demo(self):

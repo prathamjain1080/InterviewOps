@@ -1,16 +1,33 @@
 # InterviewOps
 
-Personal interview preparation for software and AI engineers. Connect a role to your real project evidence, practice adaptive mock interviews, and coordinate preparation across opportunities.
+InterviewOps helps software and AI engineers prepare for multiple interview rounds without rebuilding their prep from scratch for each role. It turns the candidate’s own project evidence into a cited brief, runs an adaptive mock, and turns the resulting feedback into specific work to practice.
 
-Built for AgentForge 2026. Keep this repository **private until the hackathon concludes**. No remote repository or public deployment is created by this implementation.
+Built for AgentForge 2026. Keep this repository **private until the hackathon concludes**. The application runs locally and includes container deployment files.
+
+## Reviewer quick start
+
+With Docker and the Compose plugin running, launch a separate demo environment from the repository root:
+
+```sh
+./start.sh demo
+```
+
+Open [127.0.0.1:3100](http://127.0.0.1:3100) and choose **Explore the demo**. Use that exact host throughout the demo. The demo uses seeded fictional material and deterministic agent responses. It exercises the workflow, database, worker, checkpoints, citations, and approval screens without API keys. Run `./start.sh demo-status` to check services, `./start.sh demo-logs` to follow logs, and `./start.sh demo-stop` to stop the environment. See the [manual demo setup](#quick-start-without-docker) if you prefer to run the processes yourself.
+
+1. Open **Opportunities**, choose **Fieldwork AI**, and select **Generate preparation**. Open a source on the interview brief.
+2. Open **Mock interviews → Interview mode**, choose **Fieldwork AI** and **AI engineering**, then select **Start mock interview**. Submit a text answer to see how the next question uses it.
+3. Reload the page and open the same session under **Mock interviews → Your sessions**. Complete the six turns to see the rubric, question-by-question review, and follow-up practice tasks.
+
+[Architecture diagram](docs/architecture.svg) · [Architecture details](docs/architecture.md) · [Demo recording guide](docs/demo.md) · [Submission checklist](docs/submission-checklist.md) · [Evaluation guide](docs/rag-evaluation.md)
 
 ## What works
 
 - Candidate-owned opportunity and round workspaces, with shared personal evidence and isolated company context.
 - Versioned PDF/Markdown/text ingestion; authorized hybrid retrieval, rank fusion, OpenRouter reranking, and passage citations.
-- Evidence Chat answers follow-up questions about indexed passages, GitHub repositories, and a persistent technical profile. Sources distinguish project code, personal notes, and mock feedback.
+- Evidence Chat streams live answers and can search across indexed GitHub repositories. Completed answers link to cited files, and cross-project questions show where matching evidence was found. Search can also be narrowed to one opportunity or repository.
 - Five specialists orchestrated by LangGraph: interview analyst, evidence researcher, preparation planner, mock interviewer, and evaluator.
 - Persistent six-turn mock interviews with answer-specific follow-ups, optional code discussion, fixed track rubrics, and coaching reports.
+- Practice mode generates worked questions and answers from a selected track and the candidate’s indexed profile or opportunity.
 - Question-by-question reviews with original responses, specific gaps, example stronger answers, optional sample code, and supporting citations. Explicit non-answers receive 1/5. Existing completed interviews can generate a detailed review from their saved answers.
 - Turn-based voice through OpenRouter transcription and speech endpoints, editable transcripts, and text fallback.
 - Preparation scheduling across opportunities, conflict checks, individual action approvals, and stale-proposal detection.
@@ -20,15 +37,15 @@ Built for AgentForge 2026. Keep this repository **private until the hackathon co
 
 ## Two explicit modes
 
-**Demo:** seeded candidate, two opportunities, original sample documents and deterministic agent outputs. No model, Gmail, Calendar, or GitHub calls. Calendar/email approvals are explicitly simulated. Mock scores are fixtures, not real assessments. Voice reports that live configuration is required; text mocks remain functional. Demo retrieval is keyword-only because it does not purchase embeddings.
+**Demo:** seeded candidate, two opportunities, original sample documents and deterministic agent outputs. No model, Gmail, Calendar, or GitHub calls. Calendar and email actions are simulated. Mock scores illustrate the report format. Text mocks and keyword retrieval work without credentials.
 
-**Live:** OpenRouter performs model inference, embeddings, reranking, transcription, speech generation, and evaluation-judge calls. Google and GitHub connectors use real APIs. Live output quality and OAuth flows require verification with your credentials; fixture tests do not certify provider behavior.
+**Live:** OpenRouter performs model inference, embeddings, reranking, transcription, speech generation, and evaluation-judge calls. Google and GitHub connectors use real APIs and require credentials. Model quality and OAuth behavior depend on the configured services.
 
 Ask questions from **Evidence Chat** after an import completes. Choose shared evidence, an opportunity, or a repository. Live follow-ups use recent turns to clarify the search query. Demo chat shows matching excerpts from the library.
 
 Use **Technical memory** in Evidence Chat to save skills, achievements, shortcomings, project contributions, DSA progress, résumé details, and goals. The chat can suggest notes for you to edit and save. It also draws on recent mock feedback and labels it as an assessment. Notes persist across sign-ins. Conversational turns stay in the current browser session until reload or sign-out.
 
-## Quick start: no credentials or Docker
+## Quick start without Docker
 
 Prerequisites: Python 3.12, uv, Node 22, pnpm 11.25.0. Do not copy `.env.example` for this path: default local demo settings use SQLite checkpoints and local file storage.
 
@@ -53,7 +70,19 @@ pnpm dev
 
 Open [InterviewOps](http://localhost:3000) and choose **Explore the demo**. Use `localhost` consistently: cookies and the allowed frontend origin are configured for it. API documentation is at [localhost:8000/docs](http://localhost:8000/docs).
 
-The worker must run separately. A queued workflow will not progress without it. Demo files live under `apps/api/.data/` and are ignored by Git. SQLite mode supports a single worker process; use PostgreSQL for concurrent workers.
+The worker must run separately so it can process queued workflows. Demo files live under `apps/api/.data/` and are ignored by Git. SQLite mode supports one worker. Use PostgreSQL for concurrent workers.
+
+## Architecture and technology choices
+
+![InterviewOps runtime, workflow, retrieval, and integration architecture](docs/architecture.svg)
+
+| Layer | Design choice |
+| --- | --- |
+| Candidate workspace | Next.js and TypeScript provide the role dashboard, interview room, streamed chat, and approval inbox. |
+| Workflow execution | FastAPI accepts requests and records jobs. A separate worker drives LangGraph, which checkpoints a bounded graph and pauses for candidate input. |
+| Evidence and durable state | PostgreSQL stores application state and checkpoints. Full-text search and pgvector supply lexical and semantic candidates. MinIO or S3 holds original uploads and cached audio. |
+| Models and external actions | OpenRouter supplies live models. Candidate-scoped adapters handle Google and GitHub access, and external writes pass through a separate approval workflow. |
+| Observability | LangSmith traces and local usage records surface latency, tokens, and cost. Scripted evaluations check retrieval, citations, and answer behavior. |
 
 ## PostgreSQL + MinIO + containers
 
@@ -187,8 +216,9 @@ In **Connections & usage**, OpenRouter costs are grouped by model and operation.
 Run tests and the 30-query retrieval fixture experiment from `apps/api`:
 
 ```sh
-uv run pytest -q
+uv run python -m pytest -q
 uv run python -m interviewops.evaluate
+uv run python -m interviewops.evaluate_rag --stream
 ```
 
 For real model evaluation, use a separate live evaluation environment with the fixture documents ingested. The CLI's `--candidate-email` selects its owner. `--judge` enables paid OpenRouter judgment of passage relevance; `--publish` uploads the dataset and experiment to LangSmith. Only publish synthetic or explicitly approved evaluation data.
@@ -197,12 +227,12 @@ For real model evaluation, use a separate live evaluation environment with the f
 uv run python -m interviewops.evaluate --candidate-email your-test-account@example.com --judge --publish
 ```
 
-The fixture corpus is intentionally small. A perfect demo retrieval score proves wiring, not production retrieval quality. Expand labeled examples and human-reviewed mock answers before quality claims. Product interview scores and engineering evaluation scores are different outputs.
+The fixture corpus is intentionally small. For Evidence Chat, the [RAG evaluation guide](docs/rag-evaluation.md) separates deterministic regression checks from a paid synthetic run with a separate judge. Judge scores are a comparison aid. Review disputed judgments against the source and measure any real repository corpus separately. Interview coaching scores measure the candidate’s mock answers. Engineering evaluations measure the system.
 
 To run the backend suite against a **disposable** PostgreSQL database:
 
 ```sh
-TEST_POSTGRES_URL=postgresql+psycopg://user:password@localhost:5432/interviewops_test TEST_CHECKPOINT_URL=postgresql://user:password@localhost:5432/interviewops_test uv run pytest -q
+TEST_POSTGRES_URL=postgresql+psycopg://user:password@localhost:5432/interviewops_test TEST_CHECKPOINT_URL=postgresql://user:password@localhost:5432/interviewops_test uv run python -m pytest -q
 ```
 
 Tests drop/recreate application tables. Never point them at your working database. CI runs both SQLite and PostgreSQL variants, frontend type checks, and the production build.
@@ -221,7 +251,7 @@ docs/                   Architecture, demo, and dependency attribution
 
 Deploy the provided containers to a host that supports persistent workers, PostgreSQL/pgvector, and S3-compatible storage. Configure HTTPS, `WEB_URL`, `API_URL`, Google callbacks, and `COOKIE_SECURE=true`. `NEXT_PUBLIC_API_URL` is a frontend **build-time** value. Run migrations before starting the API; keep API and worker versions aligned when changing graph state. Back up database and object storage together. Supply private network database/object-store endpoints and restrict infrastructure access.
 
-The implementation includes deployment packaging, not an automatically provisioned public environment. See [architecture](docs/architecture.md), [evidence ingestion](docs/ingestion.md), [demo script](docs/demo.md), [verification results](docs/verification.md), and [dependencies and contributions](docs/attribution.md).
+The packaged deployment requires a host, credentials, and persistent infrastructure. See the [architecture details](docs/architecture.md), [evidence ingestion](docs/ingestion.md), [demo script](docs/demo.md), [verification notes](docs/verification.md), and [dependencies and contributions](docs/attribution.md).
 
 ## Current boundaries
 
@@ -229,4 +259,4 @@ The implementation includes deployment packaging, not an automatically provision
 - No live coding execution, recruiter-owned event changes, continuous voice, or automatic job applications.
 - Calendar proposals use a user-selected window, 9 am–8 pm local time, estimated task durations, upcoming rounds, and priorities. They are suggestions, not a general scheduling optimizer.
 - Unknown external outcomes require reconciliation; the app does not claim exactly-once execution.
-- Hosted integrations, PostgreSQL containers, LangSmith publishing, and live model quality must be exercised with configured services before submission.
+- Live output should be checked against the cited sources before using it in interview preparation. Citations establish the supplied evidence, and a reviewer still checks each claim against it.

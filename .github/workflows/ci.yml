@@ -20,9 +20,9 @@ jobs:
         with: {version: "0.13.10"}
       - run: uv sync --frozen --python 3.12
         working-directory: apps/api
-      - run: uv run pytest -q
+      - run: uv run python -m pytest -q
         working-directory: apps/api
-      - run: uv run pytest -q
+      - run: uv run python -m pytest -q
         working-directory: apps/api
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://interviewops:testonly@localhost:5432/interviewops_test

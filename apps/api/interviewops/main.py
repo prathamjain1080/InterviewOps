@@ -33,7 +33,7 @@ from .schemas import (
     TaskUpdate,
     RetryInput,
 )
-from .providers import OpenRouter, ProviderError, is_generation_id, preflight
+from .providers import WORKFLOW_BUDGET_ERROR, OpenRouter, ProviderError, is_generation_id, preflight
 from .worker import enqueue
 from . import storage
 
@@ -371,6 +371,11 @@ def retry_run(run_id: str, body: RetryInput, user=Depends(candidate)):
         run = owned(db, run_id, user["id"], "run", lock=True)
         if run.version != body.expected_version or run.data.get("status") != "failed":
             raise HTTPException(409, "Only the current failed workflow can be retried")
+        if (run.data.get("error") or "").startswith(WORKFLOW_BUDGET_ERROR):
+            try:
+                OpenRouter(user["id"], run_id).budget()
+            except ProviderError as exc:
+                raise HTTPException(409, str(exc)) from exc
         if run.data.get("approval_id"):
             approval = owned(db, run.data["approval_id"], user["id"], "approval", lock=True)
             if approval.data["status"] not in ("approved", "executing", "unknown", "succeeded"):

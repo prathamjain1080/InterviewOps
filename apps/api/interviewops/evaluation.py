@@ -155,6 +155,9 @@ def grounded_evaluation(router, context):
         for key in ("track", "rubric", "opportunity", "answers", "evidence")
         if key in context
     }
+    grading_context["evidence"] = [
+        {**item, "content": item["content"][:1200]} for item in context["evidence"]
+    ]
     draft = router.structured(
         "interview-evaluator",
         "Assess the transcript against evaluation_dimensions. Return each dimension_id exactly once. "

@@ -107,3 +107,52 @@ def test_chat_stream_previews_then_validates_citations(client, monkeypatch, cita
         assert events[-1]["result"]["citations"] == ["source"]
     else:
         assert events[-1]["type"] == "error"
+
+
+def test_scoped_symbol_lookup_abstains_before_generation_when_only_proposals_match(client, opportunity, monkeypatch):
+    import json
+
+    from interviewops import evidence_chat
+
+    owner = client.get("/auth/me").json()["id"]
+    chosen = "engineer/scheduler"
+    fixtures = [
+        (chosen, "docs/deployment.md", "The proposal lists an optional TenantJwtFilter.", None),
+        (chosen, "server.py", "app = FastAPI()", None),
+        ("engineer/gateway", "TenantJwtFilter.java", "class TenantJwtFilter {}", None),
+        (chosen, "TenantJwtFilter.java", "class TenantJwtFilter {}", opportunity["id"]),
+    ]
+    for repo, path, content, scope in fixtures:
+        ingest(owner, path, content.encode(), scope, source_extra={"repository": repo, "path": path})
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("An unverified symbol should abstain before generation")
+
+    monkeypatch.setattr(settings(), "app_mode", "live")
+    monkeypatch.setattr(evidence_chat.OpenRouter, "structured_stream", no_model)
+    response = client.post("/evidence/chat/stream", json={
+        "repository": chosen,
+        "question": "Show where this repository uses TenantJwtFilter for login.",
+    })
+    events = [json.loads(line) for line in response.iter_lines()]
+    assert [item["type"] for item in events] == ["status", "result"]
+    assert "could not verify `TenantJwtFilter`" in events[-1]["result"]["answer"]
+    assert not events[-1]["result"]["citations"]
+
+
+def test_named_symbols_include_the_linked_source_definition(client, monkeypatch):
+    from interviewops import evidence_chat
+
+    owner = client.get("/auth/me").json()["id"]
+    repo = "engineer/session-api"
+    for path, text in [
+        ("LoginController.java", "class LoginController { Body login() { return tokenIssuer.issue(); } }"),
+        ("TokenIssuer.java", "class TokenIssuer { Body issue() { return signBody(); } }"),
+    ]:
+        ingest(owner, path, text.encode(), source_extra={"repository": repo, "path": path})
+    monkeypatch.setattr(settings(), "app_mode", "live")
+    monkeypatch.setattr(evidence_chat, "retrieve", lambda *args, **kwargs: [])
+    context = evidence_chat.prepare_evidence(owner, None, "Where does LoginController issue tokens?", [], repo)
+    paths = {item["id"]: item["source"]["path"] for item in context.passages}
+    assert paths[context.symbol_sources["LoginController"]] == "LoginController.java"
+    assert paths[context.symbol_sources["TokenIssuer"]] == "TokenIssuer.java"

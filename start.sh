@@ -5,6 +5,12 @@ set -Eeuo pipefail
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$PROJECT_DIR/.env"
 ACTION="${1:-start}"
+PROJECT_NAME="interviewops"
+START_COMMAND="start"
+COMMAND_PREFIX=""
+WEB_ORIGIN="http://localhost:3000"
+API_ORIGIN="http://localhost:8000"
+MINIO_CONSOLE="http://localhost:9001"
 
 usage() {
   cat <<'USAGE'
@@ -12,6 +18,10 @@ Usage: ./start.sh COMMAND
 
   start   Build and start PostgreSQL, MinIO, API, worker, and frontend (default).
           Run database migrations and initialize storage before starting the app.
+  demo         Start an isolated, credential-free demo on http://127.0.0.1:3100.
+  demo-status  Show demo container status.
+  demo-logs    Follow demo logs.
+  demo-stop    Stop demo containers and keep the demo data.
   stop    Stop this project's containers; keep database and uploaded files.
   status  Show this project's container status.
   logs    Follow API, worker, and frontend logs (Ctrl+C exits the log viewer).
@@ -21,7 +31,8 @@ Usage: ./start.sh COMMAND
   rebuild-backend   Build backend images, migrate, and recreate API + worker.
   rebuild-frontend  Build and recreate only the frontend.
 
-Requires Docker with the Compose plugin, a running Docker engine, and root .env.
+Requires Docker with the Compose plugin and a running Docker engine.
+The standard stack uses root .env; demo commands use bundled demo settings.
 Services run in the background. Use ./start.sh stop to stop them.
 Run ./start.sh once before using targeted restart/rebuild commands.
 Restart uses existing images/environment. Rebuild loads code and .env changes.
@@ -34,6 +45,20 @@ if [[ $# -gt 1 ]]; then
 fi
 case "$ACTION" in
   help|-h|--help) usage; exit 0 ;;
+  demo|demo-status|demo-logs|demo-stop)
+    ENV_FILE="$PROJECT_DIR/infra/demo.env"
+    PROJECT_NAME="interviewops-demo"
+    START_COMMAND="demo"
+    COMMAND_PREFIX="demo-"
+    WEB_ORIGIN="http://127.0.0.1:3100"
+    API_ORIGIN="http://127.0.0.1:8100"
+    MINIO_CONSOLE="http://127.0.0.1:9101"
+    # Let the demo file supply the Compose variables even from a live development shell.
+    unset NEXT_PUBLIC_API_URL POSTGRES_PORT WEB_HOST_PORT API_HOST_PORT \
+      MINIO_HOST_PORT MINIO_CONSOLE_HOST_PORT POSTGRES_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY
+    ACTION="${ACTION#demo-}"
+    if [[ "$ACTION" == demo ]]; then ACTION=start; fi
+    ;;
   start|stop|status|logs|restart-backend|restart-frontend|restart-worker|rebuild-backend|rebuild-frontend) ;;
   *) printf 'Unknown command: %s\n' "$ACTION" >&2; usage >&2; exit 2 ;;
 esac
@@ -57,7 +82,7 @@ fi
 
 # Compose parses dotenv syntax itself; never execute the credentials as shell code.
 export INTERVIEWOPS_ENV_FILE="$ENV_FILE"
-COMPOSE=(docker compose --env-file "$ENV_FILE" --file "$PROJECT_DIR/infra/compose.yaml")
+COMPOSE=(docker compose --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" --file "$PROJECT_DIR/infra/compose.yaml")
 compose() { "${COMPOSE[@]}" "$@"; }
 require_running() {
   local running service
@@ -135,8 +160,8 @@ case "$ACTION" in
       local result=$?
       trap - ERR
       printf '\nStartup failed while %s. Review the error above.\n' "$PHASE" >&2
-      printf 'Inspect containers: ./start.sh status\nInspect logs: ./start.sh logs\n' >&2
-      printf 'If a port is occupied, stop any manually started frontend/API using it.\n' >&2
+      printf 'Inspect containers: ./start.sh %sstatus\nInspect logs: ./start.sh %slogs\n' "$COMMAND_PREFIX" "$COMMAND_PREFIX" >&2
+      printf 'If a port is occupied, check for another stack using the same port.\n' >&2
       exit "$result"
     }
     trap startup_failed ERR
@@ -161,18 +186,18 @@ case "$ACTION" in
     trap - ERR
 
     compose ps
-    cat <<'READY'
+    cat <<READY
 
 InterviewOps is ready:
-  Frontend:      http://localhost:3000
-  API docs:      http://localhost:8000/docs
-  MinIO console: http://localhost:9001
+  Frontend:      $WEB_ORIGIN
+  API docs:      $API_ORIGIN/docs
+  MinIO console: $MINIO_CONSOLE
 
 Services are running in the background.
-  View logs: ./start.sh logs
-  Stop:      ./start.sh stop
+  View logs: ./start.sh ${COMMAND_PREFIX}logs
+  Stop:      ./start.sh ${COMMAND_PREFIX}stop
 
-Rerun ./start.sh after code or .env changes to rebuild and restart.
+Rerun ./start.sh $START_COMMAND after changes to rebuild and restart.
 READY
     ;;
 esac

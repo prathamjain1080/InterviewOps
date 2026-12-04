@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1120" viewBox="0 0 1560 1120" role="img" aria-labelledby="title description">
+  <title id="title">InterviewOps architecture</title>
+  <desc id="description">The candidate uses Next.js and FastAPI. FastAPI queues durable workflows for a separate worker and serves direct Evidence Chat and Practice. The LangGraph worker handles preparation, mock interviews, reviews and human-approved actions. PostgreSQL stores records, jobs, checkpoints and searchable evidence. Documents and GitHub files are indexed through extraction and chunking. Live retrieval combines lexical and vector search with reranking. OpenRouter supplies models, GitHub supplies read-only source evidence, and Google supplies sign-in, Gmail and Calendar integrations.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#466b75"/>
+    </marker>
+    <style>
+      text{font-family:Inter,"Helvetica Neue",Arial,sans-serif;fill:#15303a}
+      .display{font-size:43px;font-weight:740;letter-spacing:-1.4px}
+      .sub{font-size:19px;fill:#405660}
+      .section{font-size:24px;font-weight:720;letter-spacing:-.25px}
+      .node-title{font-size:20px;font-weight:700}
+      .copy{font-size:16.5px;fill:#354d57}
+      .small{font-size:14px;fill:#405660}
+      .label{font-size:12.5px;font-weight:700;letter-spacing:1px;fill:#375e67}
+      .route{font-size:16px;font-weight:650}
+      .role{font-size:16px;font-weight:700}
+      .pause{fill:#804b15;font-weight:740}
+      .light{fill:#fff}
+      .dim{fill:#cce1e3}
+      .line{stroke:#466b75;stroke-width:2;fill:none;marker-end:url(#arrow)}
+      .rule{stroke:#d8e2e4;stroke-width:1}
+    </style>
+  </defs>
+
+  <rect width="1560" height="1120" fill="#f2f6f5"/>
+  <rect x="40" y="34" width="7" height="72" rx="3.5" fill="#126c61"/>
+  <text class="display" x="62" y="66">InterviewOps architecture</text>
+  <text class="sub" x="64" y="101">Evidence-grounded preparation, adaptive mock interviews, and human-approved actions</text>
+
+  <!-- Request entry points -->
+  <rect x="40" y="131" width="325" height="128" rx="14" fill="#fff" stroke="#bacfd1"/>
+  <text class="label" x="62" y="158">CANDIDATE WORKSPACE</text>
+  <text class="node-title" x="62" y="187">Next.js frontend</text>
+  <text class="copy" x="62" y="216">Evidence, plans, interview room</text>
+  <text class="copy" x="62" y="239">and an inbox for approvals</text>
+
+  <path class="line" d="M365 208 H463"/>
+  <text class="small" x="414" y="195" text-anchor="middle">HTTP / SSE</text>
+  <rect x="464" y="131" width="375" height="128" rx="14" fill="#133d43"/>
+  <text class="label dim" x="486" y="158">APPLICATION API</text>
+  <text class="node-title light" x="486" y="187">FastAPI</text>
+  <text class="copy dim" x="486" y="216">Validates sessions, scope and run versions</text>
+  <text class="copy dim" x="486" y="239">Returns workflow status events to the UI</text>
+
+  <path class="line" d="M839 208 H937"/>
+  <text class="small" x="888" y="195" text-anchor="middle">Direct calls</text>
+  <rect x="938" y="131" width="582" height="128" rx="14" fill="#fff" stroke="#bacfd1"/>
+  <text class="label" x="960" y="158">INTERACTIVE API</text>
+  <text class="node-title" x="960" y="187">Evidence Chat and Practice</text>
+  <text class="copy" x="960" y="216">Chat streams status, draft text and verified citation IDs.</text>
+  <text class="copy" x="960" y="239">Practice generates a study set with worked answers.</text>
+
+  <path class="line" d="M650 259 V308"/>
+  <rect x="467" y="272" width="168" height="25" rx="4" fill="#f2f6f5"/>
+  <text class="small" x="625" y="290" text-anchor="end">Persist run and queue job</text>
+  <path class="line" d="M1224 259 V308"/>
+  <rect x="1240" y="273" width="192" height="24" rx="4" fill="#f2f6f5"/>
+  <text class="small" x="1248" y="290">Search scoped evidence</text>
+
+  <!-- Durable worker and state graph -->
+  <rect x="40" y="309" width="894" height="516" rx="16" fill="#fff" stroke="#bacfd1"/>
+  <text class="section" x="64" y="348">Durable workflow engine</text>
+  <text class="copy" x="64" y="375">The LangGraph StateGraph routes by workflow type.</text>
+  <rect x="64" y="391" width="846" height="65" rx="9" fill="#e7f2f0"/>
+  <text class="role" x="80" y="416">Separate worker</text>
+  <text class="copy" x="80" y="440">Leases PostgreSQL jobs, renews leases, retries transient failures and resumes checkpoints.</text>
+
+  <rect x="64" y="465" width="846" height="67" rx="7" fill="#f5f8f8"/>
+  <text class="role" x="80" y="488">Preparation</text>
+  <text class="route" x="236" y="488">Retrieve → Analyst → Researcher → <tspan class="pause">Clarify if needed</tspan> → Planner</text>
+  <text class="small" x="236" y="513">Build a cited brief and convert evidence gaps into practice tasks.</text>
+
+  <rect x="64" y="538" width="846" height="67" rx="7" fill="#f5f8f8"/>
+  <text class="role" x="80" y="561">Mock interview</text>
+  <text class="route" x="236" y="561">Retrieve → Interviewer → <tspan class="pause">Wait for answer</tspan> → Evaluator → Planner</text>
+  <text class="small" x="236" y="586">Repeat retrieval and questioning until six answers, then score with a fixed rubric.</text>
+
+  <rect x="64" y="611" width="846" height="67" rx="7" fill="#f5f8f8"/>
+  <text class="role" x="80" y="634">Answer review</text>
+  <text class="route" x="236" y="634">Load saved rubric and answers → Retrieve → Evaluator → Planner</text>
+  <text class="small" x="236" y="659">Generate per-turn feedback and worked answers in a separate versioned run.</text>
+
+  <rect x="64" y="684" width="846" height="67" rx="7" fill="#f5f8f8"/>
+  <text class="role" x="80" y="707">External action</text>
+  <text class="route" x="236" y="707"><tspan class="pause">Approve or reject</tspan> → Revalidate → Reconcile → Execute approved action</text>
+  <text class="small" x="236" y="732">Calendar and Gmail writes record outcomes. An uncertain send stops for inspection.</text>
+
+  <line class="rule" x1="65" y1="765" x2="909" y2="765"/>
+  <circle cx="84" cy="793" r="5" fill="#a46019"/>
+  <text class="small" x="101" y="799">Interrupts persist state. Candidate input resumes the same run and the current interrupt.</text>
+
+  <!-- Ingestion and retrieval -->
+  <rect x="958" y="309" width="562" height="516" rx="16" fill="#fff" stroke="#bacfd1"/>
+  <text class="section" x="982" y="348">Shared evidence pipeline</text>
+  <text class="copy" x="982" y="375">Used by the worker graph, Evidence Chat and Practice.</text>
+
+  <rect x="982" y="391" width="514" height="80" rx="9" fill="#e7f2f0"/>
+  <text class="role" x="999" y="416">Ingest and index in the worker</text>
+  <text class="copy" x="999" y="442">Read uploads, recruiter email or GitHub files.</text>
+  <text class="small" x="999" y="461">Bulk GitHub jobs pin a commit and save import progress.</text>
+
+  <path class="line" d="M1008 471 V488"/>
+  <rect x="982" y="489" width="514" height="80" rx="9" fill="#f5f8f8" stroke="#d8e2e4"/>
+  <text class="role" x="999" y="514">Extract, version, chunk and embed</text>
+  <text class="copy" x="999" y="540">Store text and vectors in PostgreSQL + pgvector.</text>
+  <text class="small" x="999" y="559">Keep page, file and line attribution on passages.</text>
+
+  <path class="line" d="M1008 569 V586"/>
+  <rect x="982" y="587" width="514" height="80" rx="9" fill="#f5f8f8" stroke="#d8e2e4"/>
+  <text class="role" x="999" y="612">Retrieve within the authorized scope</text>
+  <text class="copy" x="999" y="638">Lexical and vector matches → rank fusion → rerank</text>
+  <text class="small" x="999" y="657">Chat can discover projects and report repository coverage.</text>
+
+  <path class="line" d="M1008 667 V684"/>
+  <rect x="982" y="685" width="514" height="79" rx="9" fill="#f5f8f8" stroke="#d8e2e4"/>
+  <text class="role" x="999" y="711">Ground the result in evidence</text>
+  <text class="copy" x="999" y="737">Verify citation IDs against retrieved passages.</text>
+  <text class="small" x="999" y="756">The source viewer performs its own ownership check.</text>
+
+  <line class="rule" x1="983" y1="778" x2="1495" y2="778"/>
+  <text class="small" x="999" y="800">Candidate ownership and opportunity scope apply before ranking.</text>
+
+  <path class="line" d="M227 825 V866"/>
+  <path class="line" d="M608 825 V866"/>
+  <path class="line" d="M1012 825 V866"/>
+  <path class="line" d="M1348 825 V866"/>
+
+  <!-- Persistence and external services -->
+  <rect x="40" y="867" width="374" height="133" rx="12" fill="#153b42"/>
+  <text class="node-title light" x="60" y="899">PostgreSQL + pgvector</text>
+  <text class="copy dim" x="60" y="927">Records, leases, action outcomes</text>
+  <text class="copy dim" x="60" y="950">LangGraph checkpoints, chunks</text>
+  <text class="copy dim" x="60" y="973">and token/cost usage</text>
+
+  <rect x="434" y="867" width="348" height="133" rx="12" fill="#fff" stroke="#bacfd1"/>
+  <text class="node-title" x="454" y="899">Google and GitHub</text>
+  <text class="copy" x="454" y="927">Google sign-in, Gmail and Calendar</text>
+  <text class="copy" x="454" y="950">GitHub read-only evidence imports</text>
+  <text class="small" x="454" y="973">Gmail and Calendar writes need approval.</text>
+
+  <rect x="802" y="867" width="348" height="133" rx="12" fill="#fff" stroke="#bacfd1"/>
+  <text class="node-title" x="822" y="899">OpenRouter</text>
+  <text class="copy" x="822" y="927">Specialist and chat generation</text>
+  <text class="copy" x="822" y="950">Embeddings, reranking and judges</text>
+  <text class="small" x="822" y="973">Optional speech input and playback</text>
+
+  <rect x="1170" y="867" width="350" height="133" rx="12" fill="#fff" stroke="#bacfd1"/>
+  <text class="node-title" x="1190" y="899">S3-compatible storage</text>
+  <text class="copy" x="1190" y="927">MinIO in local Docker Compose</text>
+  <text class="copy" x="1190" y="950">Staged document and audio bytes</text>
+  <text class="small" x="1190" y="973">Expires temporary media</text>
+
+  <rect x="40" y="1024" width="1480" height="66" rx="11" fill="#e4efee"/>
+  <text class="role" x="60" y="1052">Observability and evaluation</text>
+  <text class="copy" x="60" y="1075">LangSmith traces when configured · structured worker logs · model usage records · offline and live RAG benchmarks</text>
+</svg>

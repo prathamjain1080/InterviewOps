@@ -89,7 +89,10 @@ def evidence(state):
     )
     if state.get("answers"):
         query += " " + state["answers"][-1]["answer"][:1200]
-    selected = retrieve(state["owner"], state["opportunity_id"], query, state["run_id"])
+    selected = retrieve(
+        state["owner"], state["opportunity_id"], query, state["run_id"],
+        **({"rerank_excerpt": 1200} if state["workflow"] == "mock" else {}),
+    )
     combined = {e["id"]: e for e in [*state.get("interview_evidence", []), *selected]}
     return {"evidence": selected, "interview_evidence": list(combined.values())[-48:]}
 

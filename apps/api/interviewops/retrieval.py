@@ -178,7 +178,7 @@ COMMON_QUERY_WORDS = {
 
 
 @traceable(name="hybrid_retrieval", run_type="retriever")
-def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=None):
+def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=None, rerank_excerpt=None):
     scope = (
         Chunk.owner_id == owner,
         or_(Chunk.opportunity_id == opportunity_id, Chunk.opportunity_id.is_(None)),
@@ -263,7 +263,10 @@ def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=N
         ranked = OpenRouter(owner, run_id).structured(
             "retrieval-reranker",
             "Rank the supplied passage IDs by relevance to the query. Exclude irrelevant passages. Return only supplied IDs.",
-            {"query": query, "passages": evidence},
+            {"query": query, "passages": [
+                {**passage, "content": passage["content"][:rerank_excerpt]}
+                for passage in evidence
+            ]},
             Ranking,
         )
         lookup = {item["id"]: item for item in evidence}
