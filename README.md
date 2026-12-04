@@ -4,19 +4,26 @@ InterviewOps helps software and AI engineers prepare for multiple interview roun
 
 Built for AgentForge 2026. Keep this repository **private until the hackathon concludes**. The application runs locally and includes container deployment files.
 
+| Goal | Start here | What you need |
+| --- | --- | --- |
+| Review the app and test the end-to-end workflow | [Reviewer quick start](#reviewer-quick-start) | Docker and Compose. No accounts or API keys. |
+| Run real model calls with your own evidence | [Live setup](#live-setup) | Docker and Compose, an OpenRouter key, and a Google OAuth web client for sign-in. |
+| Connect live Gmail, Calendar, GitHub, or LangSmith | [Integration setup](#google-sign-in-and-tools) | Configure the services you want to exercise. Gmail and Calendar permissions are granted separately after sign-in. |
+
 ## Reviewer quick start
 
-With Docker and the Compose plugin running, launch a separate demo environment from the repository root:
+Clone the repository with an authorized GitHub account. With Docker and the Compose plugin running, launch the isolated reviewer environment from the repository root.
 
 ```sh
 ./start.sh demo
 ```
 
-Open [127.0.0.1:3100](http://127.0.0.1:3100) and choose **Explore the demo**. Use that exact host throughout the demo. The demo uses seeded fictional material and deterministic agent responses. It exercises the workflow, database, worker, checkpoints, citations, and approval screens without API keys. Run `./start.sh demo-status` to check services, `./start.sh demo-logs` to follow logs, and `./start.sh demo-stop` to stop the environment. See the [manual demo setup](#quick-start-without-docker) if you prefer to run the processes yourself.
+Open [127.0.0.1:3100](http://127.0.0.1:3100) and choose **Explore the demo**. Use that exact host throughout the demo. **This path needs zero credentials**, including Google OAuth, and reads its settings from `infra/demo.env`. It uses seeded fictional material and deterministic agent responses. It exercises the workflow, database, worker, checkpoints, citations, and approval screens. Calendar and email writes are simulated. Run `./start.sh demo-status` to check services, `./start.sh demo-logs` to follow logs, and `./start.sh demo-stop` to stop the environment while preserving its data. See the [manual demo setup](#quick-start-without-docker) to run the processes without Docker.
 
 1. Open **Opportunities**, choose **Fieldwork AI**, and select **Generate preparation**. Open a source on the interview brief.
 2. Open **Mock interviews → Interview mode**, choose **Fieldwork AI** and **AI engineering**, then select **Start mock interview**. Submit a text answer to see how the next question uses it.
 3. Reload the page and open the same session under **Mock interviews → Your sessions**. Complete the six turns to see the rubric, question-by-question review, and follow-up practice tasks.
+4. Try **Mock interviews → Practice mode** for worked answers. In **Approvals**, propose a prep schedule and approve one exact block to see the simulated outcome.
 
 [Architecture diagram](docs/architecture.svg) · [Architecture details](docs/architecture.md) · [Submission checklist](docs/submission-checklist.md) · [Evaluation guide](docs/rag-evaluation.md)
 
@@ -47,7 +54,7 @@ Use **Technical memory** in Evidence Chat to save skills, achievements, shortcom
 
 ## Quick start without Docker
 
-Prerequisites: Python 3.12, uv, Node 22, pnpm 11.25.0. Do not copy `.env.example` for this path: default local demo settings use SQLite checkpoints and local file storage.
+Prerequisites include Python 3.12, uv, Node 22, and pnpm 11.25.0. Use a checkout without a live `.env` for this path. The default settings use demo mode, SQLite checkpoints, and local file storage.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -124,44 +131,64 @@ The migration service installs the vector extension, creates the schema and full
 
 Services bind to loopback: web `3000`, API `8000`, PostgreSQL `55432`, MinIO `9000`, MinIO console `9001`. Set `POSTGRES_PORT` to change the host database port. Local infrastructure passwords in the example are development defaults. Replace them before running outside your machine.
 
-## Live configuration
+## Live setup
 
-Set these in ignored `.env` before starting API and worker:
+### 1. Create the local environment file
+
+From the repository root, copy [.env.example](.env.example) to `.env` if you do not already have one. Keep an existing `.env` when updating the code.
+
+Set the following in your local `.env`. The example values for OAuth credentials and model IDs must be replaced.
 
 ```dotenv
 APP_MODE=live
-OPENROUTER_API_KEY=...
+WEB_URL=http://localhost:3000
+API_URL=http://localhost:8000
+NEXT_PUBLIC_API_URL=http://localhost:8000
+COOKIE_SECURE=false
+GOOGLE_CLIENT_ID=your-oauth-client-id
+GOOGLE_CLIENT_SECRET=your-oauth-client-secret
+GOOGLE_REDIRECT_URI=http://localhost:8000/auth/google/callback
+SESSION_SECRET=your-generated-session-secret
+TOKEN_ENCRYPTION_KEY=your-generated-fernet-key
+OPENROUTER_API_KEY=your-openrouter-api-key
 OPENROUTER_CHAT_MODEL=your-supported-model-id
-OPENROUTER_JUDGE_MODEL=your-supported-judge-model-id
 OPENROUTER_EMBEDDING_MODEL=openai/text-embedding-3-small
-OPENROUTER_STT_MODEL=your-supported-transcription-model-id
-OPENROUTER_TTS_MODEL=your-supported-speech-model-id
-OPENROUTER_TTS_VOICE=voice-supported-by-that-model
 ```
 
-Also set a random `SESSION_SECRET` of at least 32 characters and a `TOKEN_ENCRYPTION_KEY` generated with:
+Generate the two application secrets once with Python. Use the first output for `SESSION_SECRET` and the second for `TOKEN_ENCRYPTION_KEY`.
 
 ```sh
-uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+python3 -c 'import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())'
 ```
 
 Keep secrets in `.env` or your deployment secret manager, never in the frontend. Rotating the encryption key without migrating existing connection records requires reconnecting integrations.
 
-Use **Connections & usage → Check configuration** to validate configured model IDs and structured-output support against OpenRouter catalogs. Catalog checks do not establish transcription accuracy, voice compatibility, or answer quality: run representative samples next. Chat models must support JSON response format. Embeddings must produce 1,536 dimensions; changing the model requires reindexing all documents into its embedding space.
+### 2. Configure Google sign-in and start the stack
 
-Do not reuse a demo database as your live candidate dataset. Use a separate database/storage environment. Live startup does not seed the demo account, and the demo sign-in endpoint is unavailable.
+1. Create a **Web application** OAuth client in Google Cloud. Register the exact authorized redirect URI `http://localhost:8000/auth/google/callback`. Enter the client ID and secret in `.env`. See [Google Console setup](docs/account-setup.md#google-oauth).
+2. Run `./start.sh` and open [localhost:3000](http://localhost:3000). Keep `localhost` for both the frontend and backend in live mode so the callback and browser cookies use consistent hosts.
+3. Click **Sign in with Google**. This initial sign-in requests identity only. It is required for the live workspace, including live chat and mocks. It does not grant access to the user's inbox or calendar.
+4. Open **Connections & usage → Check configuration**. Check the configured models, then run a prep or chat question and inspect its sources. The chat model must support JSON responses. Embeddings must produce 1,536 dimensions. Reindex documents if you change the embedding model.
+
+For interview evaluation the judge model falls back to the chat model. Set `OPENROUTER_JUDGE_MODEL` to a distinct model to run independent RAG judging. Configure `OPENROUTER_STT_MODEL`, `OPENROUTER_TTS_MODEL`, and `OPENROUTER_TTS_VOICE` if you want [voice](#voice). [LangSmith tracing](#observability-and-evaluations) is optional.
+
+Use separate live and demo data. The reviewer command `./start.sh demo` already creates its own PostgreSQL and MinIO volumes on different ports.
 
 ### Google sign-in and tools
 
 See the [account setup guide](docs/account-setup.md) for console steps, scopes, environment values, and troubleshooting for Google and LangSmith.
 
-1. Create a Google Cloud OAuth web client; enable Gmail and Calendar APIs.
-2. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and the exact callback `http://localhost:8000/auth/google/callback` for local work.
-3. Configure your own account as an OAuth test user. Sign in first with identity scopes.
-4. In **Connections & usage**, connect Google to request Gmail read/send and Calendar event/availability permissions. Connect the same Google account used to sign in.
-5. Select and associate interview emails explicitly. The app does not continuously scan your inbox. Imported messages become opportunity-scoped evidence.
+1. Basic live Google sign-in is configured above. Enable the Gmail and Calendar APIs only if you want those integrations.
+2. For an OAuth app with **External** audience and **Testing** status, add the accounts that will grant Gmail and Calendar scopes under **Google Auth platform → Audience → Test users**.
+3. Sign in first, then select **Connections & usage → Connect Google** and use the same account to grant Gmail read/send and Calendar event/availability permissions.
+4. Select and associate interview emails explicitly. Imported messages become opportunity-scoped evidence. Review the exact payload before approving a real reply or Calendar write.
 
-Google tokens are encrypted at rest and refreshed server-side. Google verification requirements apply before broader distribution, particularly for restricted Gmail scopes. Testing-mode grants may expire and require reconnection.
+Google tokens are encrypted at rest and refreshed server-side. External Testing grants for Gmail and Calendar can expire after seven days. Reconnect in the app if the grant expires. Google verification requirements apply before broader distribution of restricted scopes. [Google OAuth audience rules](https://support.google.com/cloud/answer/15549945)
+
+For `redirect_uri_mismatch`, compare the exact Google Cloud redirect URI with `GOOGLE_REDIRECT_URI`. For `access_denied` during the integration consent step, check the test-user list and any Google Workspace account restrictions. If the goal is to review the core workflow, use the credential-free reviewer launch above.
+
+If a workflow stays queued, check `./start.sh status` and `./start.sh logs` for the worker. After changing OAuth or model settings, run `./start.sh rebuild-backend` so both the API and worker load them. If `NEXT_PUBLIC_API_URL` changes, also run `./start.sh rebuild-frontend`.
 
 Replies are prepared by the user in v1, then presented in the approval inbox. Only the approved payload is sent. Preparation scheduling never moves recruiter-owned interview invitations. Replanning can update only the assistant's own verified preparation events.
 
