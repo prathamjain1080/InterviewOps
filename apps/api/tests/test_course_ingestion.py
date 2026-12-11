@@ -1,21 +1,24 @@
 import json
 from io import BytesIO
 
+import pytest
 from fastapi.testclient import TestClient
-from pypdf import PdfWriter
+from pypdf import PageObject, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from sqlalchemy import select
 
 from interviewops import storage
 from interviewops.db import Candidate, Record, transaction, uid
 from interviewops.main import app
-from interviewops.retrieval import COURSE_COLLECTION, ingest
+from interviewops.retrieval import COURSE_COLLECTION, extract, ingest
 from test_workflows import drain
 
 
-def pdf_with_text(message):
+def pdf_with_text(message, *, page_count=1):
     output = BytesIO()
     writer = PdfWriter()
+    for _ in range(page_count - 1):
+        writer.add_blank_page(width=400, height=300)
     page = writer.add_blank_page(width=400, height=300)
     font = DictionaryObject({
         NameObject("/Type"): NameObject("/Font"),
@@ -99,3 +102,18 @@ def test_bad_pdf_does_not_block_other_files(client):
     assert [run["status"] for run in runs] == ["failed", "completed"]
     assert runs[0]["error"].startswith("This PDF could not be read.")
     assert storage.get(runs[0]["object_key"]) == b"not a PDF"
+
+
+
+def test_pdf_page_limit_and_null_text_extraction(monkeypatch):
+    original = PageObject.extract_text
+
+    def extract_with_null_characters(page):
+        return "\x00" + original(page) + "\x00"
+
+    monkeypatch.setattr(PageObject, "extract_text", extract_with_null_characters)
+    pages = extract(pdf_with_text("Final lesson", page_count=250), "course.pdf")
+    assert pages[-1] == ("Final lesson", {"page": 250})
+    assert pages[0] == ("", {"page": 1})
+    with pytest.raises(ValueError, match="250 pages"):
+        extract(pdf_with_text("Final lesson", page_count=251), "course.pdf")

@@ -204,7 +204,7 @@ Open **Evidence library → Import course folder** and select the top-level fold
 
 In **Evidence chat**, choose **Course materials** in the **Sources** menu to study only the imported coursework. General evidence search can also retrieve course passages as technical references. In live mode, extracted text is sent to OpenRouter for embeddings and relevant passages are shared with the answer model.
 
-Supported files are text-based PDF, Markdown, and plain text, up to 10 MB per file. PDFs are limited to 100 pages and 400,000 extracted characters per file. Split longer PDFs by lesson. Scanned PDFs need a searchable text layer before import.
+Supported files are text-based PDF, Markdown, and plain text, up to 10 MB per file. PDFs are limited to 250 pages and 400,000 extracted characters per file. Split longer PDFs by lesson. Scanned PDFs need a searchable text layer before import.
 
 ### Voice
 

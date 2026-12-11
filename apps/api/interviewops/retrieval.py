@@ -13,6 +13,7 @@ from .db import Chunk, Record, transaction, uid, engine
 from .providers import OpenRouter
 
 COURSE_COLLECTION = "course-reference"
+MAX_PDF_PAGES = 250
 
 
 def extract(content, filename):
@@ -21,9 +22,13 @@ def extract(content, filename):
             reader = PdfReader(io.BytesIO(content))
             if reader.is_encrypted:
                 raise ValueError("Upload an unlocked copy of this PDF")
-            if len(reader.pages) > 100:
-                raise ValueError("PDFs are limited to 100 pages")
-            pages = [(page.extract_text() or "", {"page": i + 1}) for i, page in enumerate(reader.pages)]
+            if len(reader.pages) > MAX_PDF_PAGES:
+                raise ValueError(f"PDFs are limited to {MAX_PDF_PAGES} pages")
+            # PDF fonts can yield NUL characters, which PostgreSQL text columns reject.
+            pages = [
+                ((page.extract_text() or "").replace("\x00", ""), {"page": i + 1})
+                for i, page in enumerate(reader.pages)
+            ]
         except PdfReadError as exc:
             raise ValueError("This PDF could not be read. Upload a valid text-based PDF.") from exc
     else:
