@@ -5,7 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, timedelta
 from email.utils import parseaddr
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlencode
 from uuid import uuid5, NAMESPACE_URL
 from fastapi import FastAPI, Depends, Request, Response, HTTPException, UploadFile, File, Form
@@ -429,6 +429,59 @@ async def upload(
         return public(new_run(db, user["id"], "ingestion", opportunity_id, filename=name, object_key=key))
 
 
+@app.post("/documents/course-folder", status_code=202, max_body_size=41 * 1024 * 1024)
+def upload_course_folder(
+    files: list[UploadFile] = File(..., min_length=1, max_length=20),
+    paths: list[str] = Form(..., min_length=1, max_length=20),
+    user=Depends(candidate),
+):
+    from .retrieval import COURSE_COLLECTION
+
+    if len(files) != len(paths):
+        raise HTTPException(422, "Supply one folder-relative path for each file")
+    seen = set()
+    for file, path in zip(files, paths):
+        parts = path.split("/")
+        if (
+            len(path) > 512
+            or len(parts) < 2
+            or any(not part.strip() or part in (".", "..") for part in parts)
+            or any(character in "\\:" or ord(character) < 32 for character in path)
+            or path in seen
+        ):
+            raise HTTPException(422, "Supply unique relative paths starting with the course folder")
+        seen.add(path)
+        if PurePosixPath(path).suffix.lower() not in (".pdf", ".md", ".txt"):
+            raise HTTPException(422, "Course files must be PDF, Markdown, or text")
+        if not file.size or file.size > settings().max_upload_bytes:
+            raise HTTPException(413, f"{path} must be nonempty and within the per-file upload limit")
+    if sum(file.size for file in files) > 40 * 1024 * 1024:
+        raise HTTPException(413, "A course upload batch is limited to 40 MB")
+
+    staged = {}
+    try:
+        for file, path in zip(files, paths):
+            key = f"documents/{user['id']}/{uid()}"
+            staged[path] = key
+            storage.put(key, file.file.read(), file.content_type or "application/octet-stream")
+        with transaction() as db:
+            runs = [
+                public(new_run(
+                    db, user["id"], "ingestion", filename=path, object_key=key,
+                    collection=COURSE_COLLECTION, source_extra={"path": path},
+                ))
+                for path, key in staged.items()
+            ]
+    except Exception:
+        for key in staged.values():
+            try:
+                storage.delete(key)
+            except Exception:
+                log.exception("course_upload_cleanup_failed")
+        raise
+    return {"runs": runs}
+
+
 @app.get("/sources/{source_id}")
 def source(source_id: str, user=Depends(candidate)):
     if source_id.startswith("memory:"):
@@ -456,6 +509,8 @@ def evidence_chat_args(body, user):
     question = body.question.strip()
     if not question:
         raise HTTPException(422, "Enter a question")
+    if body.course_only and body.repository:
+        raise HTTPException(422, "Choose either course materials or a repository")
     if body.opportunity_id is not None:
         with transaction() as db:
             owned(db, body.opportunity_id, user["id"], "opportunity")
@@ -466,7 +521,7 @@ def evidence_chat_args(body, user):
 def evidence_chat(body: EvidenceChatInput, user=Depends(candidate)):
     from .evidence_chat import answer_from_evidence
 
-    return answer_from_evidence(*evidence_chat_args(body, user), repository=body.repository)
+    return answer_from_evidence(*evidence_chat_args(body, user), repository=body.repository, course_only=body.course_only)
 
 
 @app.post("/evidence/chat/stream")
@@ -478,7 +533,7 @@ def evidence_chat_stream(body: EvidenceChatInput, user=Depends(candidate)):
     args = evidence_chat_args(body, user)
 
     async def events():
-        stream = stream_evidence_answer(*args, repository=body.repository)
+        stream = stream_evidence_answer(*args, repository=body.repository, course_only=body.course_only)
         try:
             async with aclosing(stream):
                 async for event in stream:

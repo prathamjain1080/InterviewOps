@@ -27,6 +27,7 @@ class EvidenceChatInput(BaseModel):
     opportunity_id: str | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=4)
     repository: str | None = Field(default=None, max_length=201, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    course_only: bool = False
 
 
 class TechnicalMemoryInput(BaseModel):

@@ -4,6 +4,7 @@ import math
 import re
 from collections import defaultdict
 from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 from sqlalchemy import select, or_, delete, func, literal_column, case
 from langsmith import traceable
 from pydantic import BaseModel
@@ -11,13 +12,20 @@ from .config import settings
 from .db import Chunk, Record, transaction, uid, engine
 from .providers import OpenRouter
 
+COURSE_COLLECTION = "course-reference"
+
 
 def extract(content, filename):
     if filename.lower().endswith(".pdf"):
-        reader = PdfReader(io.BytesIO(content))
-        if len(reader.pages) > 100:
-            raise ValueError("PDFs are limited to 100 pages")
-        pages = [(page.extract_text() or "", {"page": i + 1}) for i, page in enumerate(reader.pages)]
+        try:
+            reader = PdfReader(io.BytesIO(content))
+            if reader.is_encrypted:
+                raise ValueError("Upload an unlocked copy of this PDF")
+            if len(reader.pages) > 100:
+                raise ValueError("PDFs are limited to 100 pages")
+            pages = [(page.extract_text() or "", {"page": i + 1}) for i, page in enumerate(reader.pages)]
+        except PdfReadError as exc:
+            raise ValueError("This PDF could not be read. Upload a valid text-based PDF.") from exc
     else:
         pages = [(content.decode("utf-8"), {"section": "Document"})]
     if not any(text.strip() for text, _ in pages):
@@ -63,7 +71,8 @@ def ingest(owner, name, content, opportunity_id=None, *, collection="candidate",
     with transaction() as db:
         prior = db.scalars(
             select(Record).where(
-                Record.owner_id == owner, Record.kind == "document", Record.opportunity_id == opportunity_id
+                Record.owner_id == owner, Record.kind == "document", Record.opportunity_id == opportunity_id,
+                func.coalesce(Record.data["collection"].as_string(), "candidate") == collection,
             )
         ).all()
         for item in prior:
@@ -78,8 +87,8 @@ def ingest(owner, name, content, opportunity_id=None, *, collection="candidate",
     router = OpenRouter(owner)
     for offset in range(0, len(parts), 32):
         batch = [text for text, _ in parts[offset : offset + 32]]
-        if source_extra and source_extra.get("repository") and source_extra.get("path"):
-            label = f"{source_extra['repository']}/{source_extra['path']}"
+        if source_extra and source_extra.get("path"):
+            label = "/".join(filter(None, (source_extra.get("repository"), source_extra["path"])))
             batch = [f"Source file: {label}\n\n{text}" for text in batch]
         vectors.extend(router.embeddings(batch))
     document_id = uid()
@@ -178,7 +187,7 @@ COMMON_QUERY_WORDS = {
 
 
 @traceable(name="hybrid_retrieval", run_type="retriever")
-def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=None, rerank_excerpt=None):
+def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=None, collection=None, rerank_excerpt=None):
     scope = (
         Chunk.owner_id == owner,
         or_(Chunk.opportunity_id == opportunity_id, Chunk.opportunity_id.is_(None)),
@@ -186,6 +195,8 @@ def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=N
     )
     if repository:
         scope += (func.lower(Chunk.source["repository"].as_string()) == repository.lower(),)
+    if collection:
+        scope += (Chunk.collection == collection,)
     query_terms = terms(query) - COMMON_QUERY_WORDS
     with transaction() as db:
         filenames = []

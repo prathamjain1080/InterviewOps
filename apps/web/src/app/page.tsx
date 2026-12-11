@@ -54,6 +54,10 @@ import {
 } from "@/components/interview-scorecard";
 import { StudyPractice } from "@/components/study-practice";
 import { EvidenceChat } from "@/components/evidence-chat";
+import {
+  CourseFolderUpload,
+  courseCollection,
+} from "@/components/course-folder-upload";
 import { EvidenceLibrary } from "@/components/evidence-library";
 import { GithubImport } from "@/components/github-import";
 import { API, request, post } from "@/lib/api";
@@ -150,6 +154,7 @@ type Source = {
   content: string;
   source: {
     name: string;
+    path?: string;
     page?: number;
     section?: string;
     version?: number;
@@ -289,8 +294,17 @@ export default function Home() {
     [notice, setNotice] = useState(""),
     [error, setError] = useState("");
   const [modal, setModal] = useState<
-    "opportunity" | "upload" | "round" | "schedule" | "email" | "github" | null
+    | "opportunity"
+    | "upload"
+    | "course-folder"
+    | "round"
+    | "schedule"
+    | "email"
+    | "github"
+    | null
   >(null);
+  const courseUploading = useRef(false);
+  const [uploadingCourse, setUploadingCourse] = useState(false);
   const [editingRound, setEditingRound] = useState<Item | null>(null);
   const [source, setSource] = useState<Source | null>(null),
     [sourceLoading, setSourceLoading] = useState(false);
@@ -311,6 +325,9 @@ export default function Home() {
       setEditingRound(null);
     }, []),
     closeSource = useCallback(() => setSource(null), []);
+  const closeCourseModal = useCallback(() => {
+    if (!courseUploading.current) closeModal();
+  }, [closeModal]);
   const refresh = useCallback(async () => {
     const dashboard = await request<Dashboard>("/dashboard");
     setData(dashboard);
@@ -1531,6 +1548,7 @@ export default function Home() {
               runs={runs}
               opportunities={opportunities}
               openUpload={() => setModal("upload")}
+              openCourseFolder={() => setModal("course-folder")}
               openGithub={() => setModal("github")}
               busy={busy}
               demo={user.mode === "demo"}
@@ -1940,6 +1958,24 @@ export default function Home() {
           </form>
         </Modal>
       )}
+      {modal === "course-folder" && (
+        <Modal title="Import course folder" close={closeCourseModal}>
+          <CourseFolderUpload
+            uploading={uploadingCourse}
+            onUploading={(uploading) => {
+              courseUploading.current = uploading;
+              setUploadingCourse(uploading);
+              if (!uploading) void refresh().catch(() => {});
+            }}
+            onQueued={(count) => {
+              setModal(null);
+              setNotice(
+                `${count} course files queued. Follow individual files under Recent imports.`,
+              );
+            }}
+          />
+        </Modal>
+      )}
       {modal === "upload" && (
         <Modal title="Add supporting evidence" close={closeModal}>
           <form
@@ -2202,17 +2238,21 @@ export default function Home() {
       {source && (
         <Modal title="Source evidence" close={closeSource}>
           <span className="tag">
-            {source.collection === "reference"
-              ? "Technical reference"
-              : source.collection === "profile"
-                ? "Technical memory"
-                : source.collection === "practice-feedback"
-                  ? "Mock feedback"
-                  : source.collection === "project-code"
-                    ? "GitHub project code"
-                    : "Candidate evidence"}
+            {source.collection === courseCollection
+              ? "Course material"
+              : source.collection === "reference"
+                ? "Technical reference"
+                : source.collection === "profile"
+                  ? "Technical memory"
+                  : source.collection === "practice-feedback"
+                    ? "Mock feedback"
+                    : source.collection === "project-code"
+                      ? "GitHub project code"
+                      : "Candidate evidence"}
           </span>
-          <h3>{source.source.name}</h3>
+          <h3 style={{ overflowWrap: "anywhere" }}>
+            {source.source.path || source.source.name}
+          </h3>
           <p className="muted">
             Version {source.source.version} ·{" "}
             {source.source.page

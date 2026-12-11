@@ -89,7 +89,7 @@ def test_chat_stream_previews_then_validates_citations(client, monkeypatch, cita
     monkeypatch.setattr(
         evidence_chat,
         "prepare_evidence",
-        lambda *args: evidence_chat.ChatContext([{"id": "source", "content": "Use a durable outbox."}], {}),
+        lambda *args, **kwargs: evidence_chat.ChatContext([{"id": "source", "content": "Use a durable outbox."}], {}),
     )
 
     async def chunks(*args, **kwargs):

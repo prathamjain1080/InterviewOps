@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Code2, FileText, GitBranch, Upload } from "lucide-react";
+import { Code2, FileText, FolderOpen, GitBranch, Upload } from "lucide-react";
+import { courseCollection } from "./course-folder-upload";
 import { Button } from "@/components/ui/button";
 import styles from "./evidence-chat.module.css";
 
@@ -40,6 +41,7 @@ export function EvidenceLibrary({
   runs,
   opportunities,
   openUpload,
+  openCourseFolder,
   openGithub,
   retry,
   busy,
@@ -49,6 +51,7 @@ export function EvidenceLibrary({
   runs: LibraryRun[];
   opportunities: { id: string; company?: string; role?: string }[];
   openUpload: () => void;
+  openCourseFolder: () => void;
   openGithub: () => void;
   retry: (id: string, version: number) => void;
   busy: boolean;
@@ -88,6 +91,9 @@ export function EvidenceLibrary({
               <GitBranch size={16} /> Import GitHub
             </Button>
           )}
+          <Button variant="outline" onClick={openCourseFolder}>
+            <FolderOpen size={16} /> Import course folder
+          </Button>
           <Button onClick={openUpload}>
             <Upload size={16} /> Upload document
           </Button>
@@ -215,12 +221,14 @@ export function EvidenceLibrary({
               </span>
             </span>
             <span className="tag">
-              {d.collection === "reference"
-                ? "Technical reference"
-                : d.opportunity_id
-                  ? opportunities.find((o) => o.id === d.opportunity_id)
-                      ?.company || "Opportunity"
-                  : "Shared evidence"}
+              {d.collection === courseCollection
+                ? "Course material"
+                : d.collection === "reference"
+                  ? "Technical reference"
+                  : d.opportunity_id
+                    ? opportunities.find((o) => o.id === d.opportunity_id)
+                        ?.company || "Opportunity"
+                    : "Shared evidence"}
             </span>
             <span>{d.chunks ?? 0} passages</span>
           </article>

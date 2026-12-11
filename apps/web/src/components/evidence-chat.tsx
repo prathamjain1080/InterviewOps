@@ -32,6 +32,8 @@ import {
 } from "./technical-memory";
 import styles from "./evidence-chat.module.css";
 
+import { courseCollection } from "./course-folder-upload";
+
 type ChatAnswer = {
   answer: string;
   citations: string[];
@@ -130,7 +132,12 @@ async function readReply(
 
 type ChatTurn = ChatAnswer & { question: string };
 type Opportunity = { id: string; role?: string; company?: string };
-type SourceDocument = { opportunity_id?: string; repository?: string };
+const courseSource = "course-materials";
+type SourceDocument = {
+  opportunity_id?: string;
+  repository?: string;
+  collection?: string;
+};
 const starters = [
   {
     icon: GitBranch,
@@ -213,10 +220,19 @@ export function EvidenceChat({
     ),
   ].sort();
   const repository = repositories.includes(selectedRepo) ? selectedRepo : "";
-  const scopeKey = JSON.stringify([scope, repository]);
+  const hasCourseMaterials = scopedDocuments.some(
+    (doc) => doc.collection === courseCollection,
+  );
+  const courseOnly = hasCourseMaterials && selectedRepo === courseSource;
+  const scopeKey = JSON.stringify([
+    scope,
+    courseOnly ? courseSource : repository,
+  ]);
   const turns = conversations[scopeKey] ?? [];
-  const availableDocuments = scopedDocuments.filter(
-    (doc) => !repository || doc.repository?.toLowerCase() === repository,
+  const availableDocuments = scopedDocuments.filter((doc) =>
+    courseOnly
+      ? doc.collection === courseCollection
+      : !repository || doc.repository?.toLowerCase() === repository,
   );
   const turnCount = turns.length;
 
@@ -274,6 +290,7 @@ export function EvidenceChat({
           question,
           opportunity_id: scope || null,
           repository: repository || null,
+          course_only: courseOnly,
           history: turns
             .slice(-4)
             .map(({ question, answer }) => ({ question, answer })),
@@ -375,24 +392,31 @@ export function EvidenceChat({
                 </select>
               </label>
               <label>
-                Repository
+                Sources
                 <select
-                  disabled={!!pending || !repositories.length}
-                  value={repository}
+                  disabled={
+                    !!pending || (!repositories.length && !hasCourseMaterials)
+                  }
+                  value={courseOnly ? courseSource : repository}
                   onChange={(e) => changeScope(scope, e.target.value)}
                 >
                   <option value="">All sources</option>
+                  {hasCourseMaterials && (
+                    <option value={courseSource}>Course materials</option>
+                  )}
                   {repositories.map((repo) => (
                     <option key={repo}>{repo}</option>
                   ))}
                 </select>
               </label>
               <p>
-                {repository
-                  ? "Searches this repository alongside your technical memory and practice feedback."
-                  : scope
-                    ? "Includes shared evidence and files attached to this opportunity."
-                    : "Includes shared files, notes, and practice topics. Choose an opportunity to include its files."}
+                {courseOnly
+                  ? "Searches your indexed course files."
+                  : repository
+                    ? "Searches this repository alongside your technical memory and practice feedback."
+                    : scope
+                      ? "Includes shared evidence and files attached to this opportunity."
+                      : "Includes shared files, notes, and practice topics. Choose an opportunity to include its files."}
               </p>
             </div>
             <div className={styles.sideSection}>

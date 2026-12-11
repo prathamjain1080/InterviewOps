@@ -198,6 +198,14 @@ Create a fine-grained token with read-only Contents access to selected repositor
 
 Choose **Index repository** to queue a snapshot of the default branch at its current commit. Keep the folder field empty to index the repository or enter a directory such as `src` to split a larger import. An import supports up to 300 eligible files, 160 KB per file, and 8 MB total. The worker skips unsupported files, generated directories, and files with common credential patterns. Review the repository for sensitive content before indexing because eligible source text is sent to OpenRouter for embeddings. Check **Evidence library → Recent imports** for progress. Index again to pick up changes in the selected scope. See the [evidence ingestion guide](docs/ingestion.md) and [RAG evaluation guide](docs/rag-evaluation.md).
 
+### Import course materials
+
+Open **Evidence library → Import course folder** and select the top-level folder. The browser uploads supported files in batches, and the worker indexes each file independently. Check **Recent imports** for per-file progress and errors. The course folder and module paths stay in the index, and PDF citations include the page number. Reimport the same path to index an updated file.
+
+In **Evidence chat**, choose **Course materials** in the **Sources** menu to study only the imported coursework. General evidence search can also retrieve course passages as technical references. In live mode, extracted text is sent to OpenRouter for embeddings and relevant passages are shared with the answer model.
+
+Supported files are text-based PDF, Markdown, and plain text, up to 10 MB per file. PDFs are limited to 100 pages and 400,000 extracted characters per file. Split longer PDFs by lesson. Scanned PDFs need a searchable text layer before import.
+
 ### Voice
 
 The browser records an answer using `MediaRecorder`, then uploads it to the API. OpenRouter's dedicated transcription endpoint returns text. The candidate can correct it before submitting to LangGraph. The next question is generated as text, then optionally synthesized using OpenRouter's speech endpoint.

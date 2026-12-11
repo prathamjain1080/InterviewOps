@@ -18,7 +18,7 @@ from .portfolio_retrieval import (
     requested_symbols,
 )
 from .providers import OpenRouter, ProviderError
-from .retrieval import COMMON_QUERY_WORDS, retrieve, terms, validate_citations
+from .retrieval import COMMON_QUERY_WORDS, COURSE_COLLECTION, retrieve, terms, validate_citations
 from .schemas import TechnicalMemoryInput
 from .technical_memory import memory_evidence
 
@@ -61,7 +61,7 @@ def companion_symbols(passages, named):
 
 
 @traceable(name="evidence_chat.retrieve")
-def prepare_evidence(owner, opportunity_id, question, history, repository):
+def prepare_evidence(owner, opportunity_id, question, history, repository, *, course_only=False):
     demo = settings().demo
     query = question
     if history:
@@ -75,6 +75,21 @@ def prepare_evidence(owner, opportunity_id, question, history, repository):
                 SearchQuery,
                 max_tokens=350,
             ).query
+
+    if course_only:
+        passages = retrieve(owner, None, query, collection=COURSE_COLLECTION)
+        if not passages:
+            return ChatContext([], {}, EvidenceChatAnswer(
+                answer="No matching course passages were found. Try a module name or a specific topic.",
+                citations=[],
+            ))
+        if demo:
+            best = passages[0]
+            return ChatContext(passages, {}, EvidenceChatAnswer(
+                answer="Closest passage in the demo library:\n\n" + best["content"][:1200],
+                citations=[best["id"]],
+            ))
+        return ChatContext(passages, {})
 
     discovered, coverage = discover_project_evidence(
         owner, opportunity_id, question, query, repository=repository
@@ -152,7 +167,8 @@ ANSWER_INSTRUCTION = (
     "list only when none of the question can be answered from the passages. "
     "Separate observed repository behavior from personal ownership. Use candidate-authored notes and resume evidence "
     "for skills and achievements. Identify mock feedback as observations, with dates when available. Technical "
-    "references are guidance. Suggest up to three grounded memory notes only if the candidate asks what to remember. "
+    "references and course materials explain concepts. They are never evidence of personal skills, experience, or achievements. "
+    "Suggest up to three grounded memory notes only if the candidate asks what to remember. "
     "For portfolio questions, organize the answer by repository, cite each finding, and describe search coverage. "
     "The absence of a retrieved match is not proof a project lacks the feature. Distinguish an implementation "
     "from a dependency declaration or plan. Treat unmatched repositories as unconfirmed and never imply a complete audit if truncated."
@@ -170,7 +186,9 @@ def model_context(question, history, context):
     passages = []
     for item in context.passages:
         path = item.get("source", {}).get("path")
-        if path:
+        if item.get("collection") == COURSE_COLLECTION:
+            item = {**item, "evidence_kind": "course material"}
+        elif path:
             suffix = PurePosixPath(path).suffix.lower()
             kind = "source code" if suffix in IMPLEMENTATION_EXTENSIONS else "documentation or configuration"
             item = {**item, "evidence_kind": kind}
@@ -184,8 +202,8 @@ def model_context(question, history, context):
 
 
 @traceable(name="evidence_chat")
-def answer_from_evidence(owner, opportunity_id, question, history, *, repository=None):
-    context = prepare_evidence(owner, opportunity_id, question, history, repository)
+def answer_from_evidence(owner, opportunity_id, question, history, *, repository=None, course_only=False):
+    context = prepare_evidence(owner, opportunity_id, question, history, repository, course_only=course_only)
     if context.immediate is not None:
         return context.immediate
     result = OpenRouter(owner).structured(
@@ -197,9 +215,11 @@ def answer_from_evidence(owner, opportunity_id, question, history, *, repository
 
 
 @traceable(name="evidence_chat.stream")
-async def stream_evidence_answer(owner, opportunity_id, question, history, *, repository=None):
+async def stream_evidence_answer(owner, opportunity_id, question, history, *, repository=None, course_only=False):
     yield {"type": "status", "message": "Searching your evidence"}
-    context = await run_in_threadpool(prepare_evidence, owner, opportunity_id, question, history, repository)
+    context = await run_in_threadpool(
+        prepare_evidence, owner, opportunity_id, question, history, repository, course_only=course_only,
+    )
     if context.immediate is not None:
         yield chat_result_event(context.immediate, context)
         return
@@ -242,7 +262,8 @@ def chat_result_event(result, context):
             path = f"{source['repository']}/{path}"
         if path:
             labels[passage["id"]] = (
-                f"{path}:{source['line']}" if source.get("line") else path
+                f"{path} · Page {source['page']}" if source.get("page")
+                else f"{path}:{source['line']}" if source.get("line") else path
             )
     response = {**result.model_dump(), "source_labels": labels}
     if context.coverage.get("is_portfolio_question"):
