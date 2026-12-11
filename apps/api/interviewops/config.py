@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     token_encryption_key: str = ""
     openrouter_api_key: str = ""
     openrouter_chat_model: str = ""
+    openrouter_rag_model: str = ""
     openrouter_judge_model: str = ""
     openrouter_embedding_model: str = "openai/text-embedding-3-small"
     openrouter_stt_model: str = ""

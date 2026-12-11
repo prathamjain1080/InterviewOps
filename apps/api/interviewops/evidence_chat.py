@@ -1,9 +1,11 @@
 """Answer questions using the same authorized retrieval as interview workflows."""
 
+import asyncio
 from contextlib import aclosing
 from dataclasses import dataclass
 import re
 from pathlib import PurePosixPath
+from threading import Event
 
 from langsmith import traceable
 from pydantic_core import from_json
@@ -61,13 +63,15 @@ def companion_symbols(passages, named):
 
 
 @traceable(name="evidence_chat.retrieve")
-def prepare_evidence(owner, opportunity_id, question, history, repository, *, course_only=False):
+def prepare_evidence(owner, opportunity_id, question, history, repository, *, course_only=False, on_activity=None):
     demo = settings().demo
     query = question
     if history:
         if demo:
             query = f"{question} {history[-1]['question']}"
         else:
+            if on_activity:
+                on_activity("rewrite-query", "Resolving context from your earlier messages")
             query = OpenRouter(owner).structured(
                 "evidence-chat-query",
                 "Rewrite the latest question as a short standalone search query. Use the conversation only to resolve references. Preserve exact technical terms and names.",
@@ -76,8 +80,9 @@ def prepare_evidence(owner, opportunity_id, question, history, repository, *, co
                 max_tokens=350,
             ).query
 
+    activity_args = {"on_activity": on_activity} if on_activity else {}
     if course_only:
-        passages = retrieve(owner, None, query, collection=COURSE_COLLECTION)
+        passages = retrieve(owner, None, query, collection=COURSE_COLLECTION, **activity_args)
         if not passages:
             return ChatContext([], {}, EvidenceChatAnswer(
                 answer="No matching course passages were found. Try a module name or a specific topic.",
@@ -91,11 +96,15 @@ def prepare_evidence(owner, opportunity_id, question, history, repository, *, co
             ))
         return ChatContext(passages, {})
 
+    if on_activity:
+        on_activity("project-search", "Looking for relevant indexed projects")
     discovered, coverage = discover_project_evidence(
         owner, opportunity_id, question, query, repository=repository
     )
     selected_repo = repository or coverage.get("named_repository")
     symbols = requested_symbols(question, selected_repo) if selected_repo else []
+    if symbols and on_activity:
+        on_activity("symbol-search", "Looking up code definitions")
     symbol_hits = lookup_code_symbols(owner, opportunity_id, selected_repo, symbols) if symbols else {}
     if len(symbols) == 1 and not symbol_hits and LOCATE_IMPLEMENTATION.search(question):
         return ChatContext([], coverage, EvidenceChatAnswer(
@@ -109,9 +118,9 @@ def prepare_evidence(owner, opportunity_id, question, history, repository, *, co
         indexed_passages = discovered
     else:
         hybrid = (
-            retrieve(owner, opportunity_id, query, repository=selected_repo.lower())
+            retrieve(owner, opportunity_id, query, repository=selected_repo.lower(), **activity_args)
             if selected_repo
-            else retrieve(owner, opportunity_id, query)
+            else retrieve(owner, opportunity_id, query, **activity_args)
         )
         if symbol_hits:
             companions = companion_symbols([*symbol_hits.values(), *hybrid[:3]], symbols)
@@ -119,6 +128,8 @@ def prepare_evidence(owner, opportunity_id, question, history, repository, *, co
         indexed_passages = list({
             item["id"]: item for item in [*symbol_hits.values(), *hybrid, *discovered]
         }.values())[:12]
+    if on_activity:
+        on_activity("memory-search", "Checking notes and practice feedback")
     profile = memory_evidence(owner, opportunity_id, query)
     passages = [*indexed_passages, *profile]
     if not passages:
@@ -157,7 +168,8 @@ ANSWER_INSTRUCTION = (
     "Put the answer field first. Start with a direct answer. For code questions, explain the flow through concrete "
     "files and named symbols, including relevant edge cases. For questions about how components interact, connect "
     "evidence from different files when available. Use short paragraphs or lists and fenced code snippets if useful. "
-    "Always write the citations field. For a substantive answer, copy the exact id values of the passages "
+    "Always write the citations field. Keep passage IDs exclusively in that field. Avoid repeating your answer in a closing summary. "
+    "For a substantive answer, copy the exact id values of the passages "
     "that support it. Follow imports and calls across the supplied code. Cite the defining file for any "
     "requested symbol whose implementation you explain, including companion definitions supplied in symbol_sources. "
     "Do not accept assumptions in the question as facts. A proposed or researched feature must remain described "
@@ -217,13 +229,48 @@ def answer_from_evidence(owner, opportunity_id, question, history, *, repository
 @traceable(name="evidence_chat.stream")
 async def stream_evidence_answer(owner, opportunity_id, question, history, *, repository=None, course_only=False):
     yield {"type": "status", "message": "Searching your evidence"}
-    context = await run_in_threadpool(
-        prepare_evidence, owner, opportunity_id, question, history, repository, course_only=course_only,
-    )
+    loop = asyncio.get_running_loop()
+    activities = asyncio.Queue()
+    stopped = Event()
+
+    def emit(operation, message):
+        if not stopped.is_set():
+            loop.call_soon_threadsafe(
+                activities.put_nowait, {"type": "activity", "operation": operation, "message": message},
+            )
+
+    def load_context():
+        try:
+            return prepare_evidence(
+                owner, opportunity_id, question, history, repository,
+                course_only=course_only, on_activity=emit,
+            )
+        finally:
+            if not stopped.is_set():
+                loop.call_soon_threadsafe(activities.put_nowait, None)
+
+    retrieval = asyncio.create_task(run_in_threadpool(load_context))
+    try:
+        while (event := await activities.get()) is not None:
+            yield event
+        context = await retrieval
+    finally:
+        stopped.set()
+        if not retrieval.done():
+            retrieval.cancel()
+        await asyncio.gather(retrieval, return_exceptions=True)
+
+    labels = passage_labels(context.passages)
+    count = len(context.passages)
+    yield {
+        "type": "activity", "operation": "retrieval-complete",
+        "message": f"Selected {count} passage{'s' if count != 1 else ''}" if count else "No matching passages",
+        "sources": [{"id": key, "label": label} for key, label in labels.items()],
+    }
     if context.immediate is not None:
         yield chat_result_event(context.immediate, context)
         return
-    yield {"type": "status", "message": "Writing an answer"}
+    yield {"type": "status", "phase": "draft", "message": "Writing an answer"}
     raw, previous = "", ""
     stream = OpenRouter(owner).structured_stream(
         "evidence-chat", ANSWER_INSTRUCTION,
@@ -243,6 +290,7 @@ async def stream_evidence_answer(owner, opportunity_id, question, history, *, re
                 if preview != previous:
                     previous = preview
                     yield {"type": "preview", "text": preview}
+    yield {"type": "status", "phase": "validate", "message": "Checking citation references"}
     try:
         result = finalize_answer(EvidenceChatAnswer.model_validate_json(raw), context.passages)
     except ValueError as exc:
@@ -250,12 +298,9 @@ async def stream_evidence_answer(owner, opportunity_id, question, history, *, re
     yield chat_result_event(result, context)
 
 
-def chat_result_event(result, context):
-    cited = set(result.citations)
+def passage_labels(passages):
     labels = {}
-    for passage in context.passages:
-        if passage["id"] not in cited:
-            continue
+    for passage in passages:
         source = passage.get("source") or {}
         path = source.get("path") or source.get("name")
         if path and source.get("repository"):
@@ -265,6 +310,12 @@ def chat_result_event(result, context):
                 f"{path} · Page {source['page']}" if source.get("page")
                 else f"{path}:{source['line']}" if source.get("line") else path
             )
+    return labels
+
+
+def chat_result_event(result, context):
+    cited = set(result.citations)
+    labels = {key: label for key, label in passage_labels(context.passages).items() if key in cited}
     response = {**result.model_dump(), "source_labels": labels}
     if context.coverage.get("is_portfolio_question"):
         response["coverage"] = context.coverage

@@ -169,11 +169,18 @@ class OpenRouter:
             "response_format": {"type": "json_object"},
         }
 
+    def structured_model(self, agent, *, judge=False):
+        config = settings()
+        if judge:
+            return config.openrouter_judge_model or config.openrouter_chat_model
+        if agent == "evidence-chat":
+            return config.openrouter_rag_model or config.openrouter_chat_model
+        return config.openrouter_chat_model
+
     @traceable(name="openrouter.structured", run_type="llm")
     def structured(self, agent, instruction, context, schema, *, judge=False, max_tokens=2200):
         self.budget()
-        model = settings().openrouter_judge_model if judge else settings().openrouter_chat_model
-        model = model or settings().openrouter_chat_model
+        model = self.structured_model(agent, judge=judge)
         response, elapsed = self.request(
             "/chat/completions",
             payload=self.structured_payload(agent, instruction, context, schema, model, max_tokens),
@@ -194,7 +201,7 @@ class OpenRouter:
         config = settings()
         if not config.openrouter_api_key:
             raise ProviderError("Connect OpenRouter and configure the required model in .env")
-        model = config.openrouter_chat_model
+        model = self.structured_model(agent)
         payload = self.structured_payload(agent, instruction, context, schema, model, max_tokens)
         payload.update(stream=True, usage={"include": True})
         started = time.monotonic()
@@ -300,7 +307,7 @@ def preflight():
     router = OpenRouter("system")
     checks = []
     for path, label, models, required in [
-        ("/models", "chat", [settings().openrouter_chat_model, settings().openrouter_judge_model], True),
+        ("/models", "chat", [settings().openrouter_chat_model, settings().openrouter_judge_model, settings().openrouter_rag_model], True),
         ("/embeddings/models", "embeddings", [settings().openrouter_embedding_model], True),
         (
             "/models?output_modalities=transcription",

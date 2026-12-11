@@ -8,11 +8,14 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ArrowDown,
   ArrowRight,
   ArrowUp,
   Bookmark,
   BookOpen,
   Check,
+  ChevronDown,
+  ClipboardCheck,
   Code2,
   FileText,
   GitBranch,
@@ -20,6 +23,8 @@ import {
   Loader2,
   MessageSquare,
   RotateCcw,
+  Search,
+  Settings2,
   Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,6 +38,7 @@ import {
 import styles from "./evidence-chat.module.css";
 
 import { courseCollection } from "./course-folder-upload";
+import { RagEvaluations } from "./rag-evaluations";
 
 type ChatAnswer = {
   answer: string;
@@ -48,8 +54,20 @@ type ChatAnswer = {
   };
   memory_suggestions?: NoteData[];
 };
+type SearchSource = { id: string; label: string };
+type ChatActivity = {
+  type: "activity";
+  operation: string;
+  message: string;
+  sources?: SearchSource[];
+};
+type CitationLinks = (
+  ids?: string[],
+  labels?: Record<string, string>,
+) => ReactNode;
 type ChatEvent =
-  | { type: "status"; message: string }
+  | ChatActivity
+  | { type: "status"; message: string; phase?: string }
   | { type: "preview"; text: string }
   | { type: "result"; result: ChatAnswer }
   | { type: "error"; message: string };
@@ -130,7 +148,65 @@ async function readReply(
   return result;
 }
 
-type ChatTurn = ChatAnswer & { question: string };
+type ChatTurn = ChatAnswer & { question: string; activity: ChatActivity[] };
+
+function AnswerActivity({
+  steps,
+  current,
+  citations,
+}: {
+  steps: ChatActivity[];
+  current?: string;
+  citations: CitationLinks;
+}) {
+  const results = steps.find((step) => step.operation === "retrieval-complete");
+  const sources = results?.sources ?? [];
+  const sourceLabels = Object.fromEntries(
+    sources.map(({ id, label }) => [id, label]),
+  );
+  return (
+    <div className={styles.activity}>
+      {current && (
+        <div className={styles.currentActivity} role="status">
+          <Loader2
+            className={styles.activitySpinner}
+            size={16}
+            aria-hidden="true"
+          />
+          <span>{current}</span>
+        </div>
+      )}
+      {steps.length > 0 && (
+        <details>
+          <summary>
+            <Search size={15} aria-hidden="true" />
+            <span>
+              {current
+                ? "Search activity"
+                : results?.message || "Search activity"}
+            </span>
+            <ChevronDown size={15} aria-hidden="true" />
+          </summary>
+          <ol>
+            {steps.map((step) => (
+              <li key={step.operation}>{step.message}</li>
+            ))}
+          </ol>
+          {!!sources.length && (
+            <div className={styles.activitySources}>
+              <h4>Retrieved passages</h4>
+              {citations(
+                sources.map((source) => source.id),
+                sourceLabels,
+              )}
+            </div>
+          )}
+        </details>
+      )}
+    </div>
+  );
+}
+
 type Opportunity = { id: string; role?: string; company?: string };
 const courseSource = "course-materials";
 type SourceDocument = {
@@ -138,6 +214,20 @@ type SourceDocument = {
   repository?: string;
   collection?: string;
 };
+const courseStarters = [
+  {
+    icon: BookOpen,
+    title: "Compare retrieval methods",
+    question:
+      "How does the course compare keyword retrieval, vector search, and reranking?",
+  },
+  {
+    icon: ListChecks,
+    title: "Explain a reliability pattern",
+    question:
+      "What does the course recommend for safely retrying an agent tool call?",
+  },
+];
 const starters = [
   {
     icon: GitBranch,
@@ -177,14 +267,15 @@ export function EvidenceChat({
 }: {
   opportunities: Opportunity[];
   documents: SourceDocument[];
-  citations: (ids?: string[], labels?: Record<string, string>) => ReactNode;
+  citations: CitationLinks;
   demo: boolean;
   visible: boolean;
   refreshUsage: () => Promise<void>;
   openLibrary: () => void;
   openGithub: () => void;
 }) {
-  const [tab, setTab] = useState<"chat" | "memory">("chat");
+  const [tab, setTab] = useState<"chat" | "memory" | "evaluations">("chat");
+  const [contextOpen, setContextOpen] = useState(false);
   const [selectedScope, setSelectedScope] = useState("");
   const [selectedRepo, setSelectedRepo] = useState("");
   const [conversations, setConversations] = useState<
@@ -194,6 +285,9 @@ export function EvidenceChat({
   const [pending, setPending] = useState("");
   const [preview, setPreview] = useState("");
   const [stage, setStage] = useState("");
+  const [activity, setActivity] = useState<ChatActivity[]>([]);
+  const [readingEarlier, setReadingEarlier] = useState(false);
+  const [notice, setNotice] = useState("");
   const controller = useRef<AbortController | null>(null);
   const followTail = useRef(true);
   useEffect(() => () => controller.current?.abort(), []);
@@ -235,6 +329,19 @@ export function EvidenceChat({
       : !repository || doc.repository?.toLowerCase() === repository,
   );
   const turnCount = turns.length;
+  const scopeLabel = courseOnly
+    ? "Course materials"
+    : repository ||
+      opportunities.find((item) => item.id === scope)?.role ||
+      "Shared evidence";
+
+  useEffect(() => {
+    const wideChat = window.matchMedia("(min-width: 901px)");
+    const sync = () => setContextOpen(wideChat.matches);
+    sync();
+    wideChat.addEventListener("change", sync);
+    return () => wideChat.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     if (!visible) return;
@@ -271,19 +378,23 @@ export function EvidenceChat({
       (turnCount || pending)
     )
       log.scrollTop = log.scrollHeight;
-  }, [visible, tab, scopeKey, turnCount, pending, preview]);
+  }, [visible, tab, scopeKey, turnCount, pending, preview, stage, activity]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const question = draft.trim();
     if (!question || controller.current) return;
     setError("");
+    setNotice("");
     setPending(question);
-    setStage("Searching your evidence");
+    setStage("Starting search");
+    setActivity([]);
     setPreview("");
+    setReadingEarlier(false);
     followTail.current = true;
     const abort = new AbortController();
     controller.current = abort;
+    const steps: ChatActivity[] = [];
     try {
       const result = await readReply(
         {
@@ -297,22 +408,43 @@ export function EvidenceChat({
         },
         abort.signal,
         (event) => {
-          if (event.type === "status") setStage(event.message);
-          if (event.type === "preview") setPreview(event.text);
+          if (event.type === "activity") {
+            steps.push(event);
+            setActivity([...steps]);
+            setStage(event.message);
+          } else if (event.type === "status") {
+            setStage(event.message);
+            if (event.phase) {
+              steps.push({
+                type: "activity",
+                operation: event.phase,
+                message: event.message,
+              });
+              setActivity([...steps]);
+            }
+          } else if (event.type === "preview") {
+            setPreview(event.text);
+          }
         },
       );
       setConversations((current) => ({
         ...current,
-        [scopeKey]: [...(current[scopeKey] ?? []), { question, ...result }],
+        [scopeKey]: [
+          ...(current[scopeKey] ?? []),
+          { question, ...result, activity: [...steps] },
+        ],
       }));
       setDraft("");
     } catch (cause) {
-      if (!abort.signal.aborted)
+      if (abort.signal.aborted) {
+        setNotice("Reply stopped. Your question is still in the composer.");
+      } else {
         setError(
           cause instanceof Error
             ? cause.message
             : "Couldn’t get a reply. Try again.",
         );
+      }
     } finally {
       controller.current = null;
       setPending("");
@@ -327,6 +459,17 @@ export function EvidenceChat({
     setSelectedRepo(repo);
     setDraft("");
     setError("");
+    setNotice("");
+    setReadingEarlier(false);
+  }
+
+  function jumpToLatest() {
+    const log = transcript.current;
+    if (!log) return;
+    followTail.current = true;
+    setReadingEarlier(false);
+    log.scrollTop = log.scrollHeight;
+    log.focus({ preventScroll: true });
   }
 
   return (
@@ -350,8 +493,16 @@ export function EvidenceChat({
         >
           <Bookmark /> Technical memory
         </button>
+        <button
+          aria-pressed={tab === "evaluations"}
+          onClick={() => setTab("evaluations")}
+        >
+          <ClipboardCheck /> RAG evaluations
+        </button>
       </div>
-      {tab === "memory" ? (
+      {tab === "evaluations" ? (
+        visible && <RagEvaluations citations={citations} />
+      ) : tab === "memory" ? (
         <TechnicalMemory
           notes={notes}
           loading={noteLoading}
@@ -372,77 +523,92 @@ export function EvidenceChat({
         />
       ) : (
         <div className={styles.workspace}>
-          <aside className={styles.context} aria-label="Conversation context">
-            <div className={styles.sideSection}>
-              <h2>Search context</h2>
-              <label>
-                Opportunity
-                <select
-                  disabled={!!pending}
-                  value={scope}
-                  onChange={(e) => changeScope(e.target.value, "")}
-                >
-                  <option value="">Shared evidence</option>
-                  {opportunities.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {[item.role, item.company].filter(Boolean).join(" at ") ||
-                        "Opportunity"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Sources
-                <select
-                  disabled={
-                    !!pending || (!repositories.length && !hasCourseMaterials)
-                  }
-                  value={courseOnly ? courseSource : repository}
-                  onChange={(e) => changeScope(scope, e.target.value)}
-                >
-                  <option value="">All sources</option>
-                  {hasCourseMaterials && (
-                    <option value={courseSource}>Course materials</option>
-                  )}
-                  {repositories.map((repo) => (
-                    <option key={repo}>{repo}</option>
-                  ))}
-                </select>
-              </label>
-              <p>
-                {courseOnly
-                  ? "Searches your indexed course files."
-                  : repository
-                    ? "Searches this repository alongside your technical memory and practice feedback."
-                    : scope
-                      ? "Includes shared evidence and files attached to this opportunity."
-                      : "Includes shared files, notes, and practice topics. Choose an opportunity to include its files."}
-              </p>
-            </div>
-            <div className={styles.sideSection}>
-              <h3>Available sources</h3>
-              <button className={styles.sourceRow} onClick={openLibrary}>
-                <FileText />
-                <span>Indexed files</span>
-                <strong>{availableDocuments.length}</strong>
-                <ArrowRight />
-              </button>
-              <button
-                className={styles.sourceRow}
-                onClick={() => setTab("memory")}
-              >
-                <Bookmark />
-                <span>Saved notes</span>
-                <strong>{noteLoading || noteError ? "—" : notes.length}</strong>
-                <ArrowRight />
-              </button>
-              {!demo && (
-                <button className={styles.sideAction} onClick={openGithub}>
-                  <GitBranch /> Import from GitHub
+          <details
+            className={styles.context}
+            open={contextOpen}
+            onToggle={(event) => setContextOpen(event.currentTarget.open)}
+          >
+            <summary className={styles.contextToggle}>
+              <Settings2 size={16} aria-hidden="true" />
+              <span>Search context</span>
+              <small>{scopeLabel}</small>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className={styles.contextContent}>
+              <div className={styles.sideSection}>
+                <h2>Search context</h2>
+                <label>
+                  Opportunity
+                  <select
+                    disabled={!!pending}
+                    value={scope}
+                    onChange={(e) => changeScope(e.target.value, "")}
+                  >
+                    <option value="">Shared evidence</option>
+                    {opportunities.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {[item.role, item.company]
+                          .filter(Boolean)
+                          .join(" at ") || "Opportunity"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Sources
+                  <select
+                    disabled={
+                      !!pending || (!repositories.length && !hasCourseMaterials)
+                    }
+                    value={courseOnly ? courseSource : repository}
+                    onChange={(e) => changeScope(scope, e.target.value)}
+                  >
+                    <option value="">All sources</option>
+                    {hasCourseMaterials && (
+                      <option value={courseSource}>Course materials</option>
+                    )}
+                    {repositories.map((repo) => (
+                      <option key={repo}>{repo}</option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  {courseOnly
+                    ? "Searches your indexed course files."
+                    : repository
+                      ? "Searches this repository alongside your technical memory and practice feedback."
+                      : scope
+                        ? "Includes shared evidence and files attached to this opportunity."
+                        : "Includes shared files, notes, and practice topics. Choose an opportunity to include its files."}
+                </p>
+              </div>
+              <div className={styles.sideSection}>
+                <h3>Available sources</h3>
+                <button className={styles.sourceRow} onClick={openLibrary}>
+                  <FileText />
+                  <span>Indexed files</span>
+                  <strong>{availableDocuments.length}</strong>
+                  <ArrowRight />
                 </button>
-              )}
+                <button
+                  className={styles.sourceRow}
+                  onClick={() => setTab("memory")}
+                >
+                  <Bookmark />
+                  <span>Saved notes</span>
+                  <strong>
+                    {noteLoading || noteError ? "—" : notes.length}
+                  </strong>
+                  <ArrowRight />
+                </button>
+                {!demo && (
+                  <button className={styles.sideAction} onClick={openGithub}>
+                    <GitBranch /> Import from GitHub
+                  </button>
+                )}
+              </div>
             </div>
-          </aside>
+          </details>
           <section className={styles.chat} aria-label="Conversation">
             <header className={styles.chatHead}>
               <span>
@@ -459,6 +625,8 @@ export function EvidenceChat({
                       [scopeKey]: [],
                     }));
                     setError("");
+                    setNotice("");
+                    setReadingEarlier(false);
                     setDraft("");
                     prompt.current?.focus();
                   }}
@@ -469,22 +637,32 @@ export function EvidenceChat({
             </header>
             {!turnCount && !pending && (
               <div className={styles.starters}>
-                <h2>Ask about your evidence</h2>
-                <p>Search your repositories, documents, and technical notes.</p>
+                <h2>
+                  {courseOnly
+                    ? "Ask about your course"
+                    : "Ask about your evidence"}
+                </h2>
+                <p>
+                  {courseOnly
+                    ? "Ask for an explanation and open the cited PDF pages."
+                    : "Search your repositories, documents, and technical notes."}
+                </p>
                 <div>
-                  {starters.map(({ icon: Icon, title, question }) => (
-                    <button
-                      key={title}
-                      onClick={() => {
-                        setDraft(question);
-                        prompt.current?.focus();
-                      }}
-                    >
-                      <Icon />
-                      <span>{title}</span>
-                      <ArrowRight />
-                    </button>
-                  ))}
+                  {(courseOnly ? courseStarters : starters).map(
+                    ({ icon: Icon, title, question }) => (
+                      <button
+                        key={title}
+                        onClick={() => {
+                          setDraft(question);
+                          prompt.current?.focus();
+                        }}
+                      >
+                        <Icon />
+                        <span>{title}</span>
+                        <ArrowRight />
+                      </button>
+                    ),
+                  )}
                 </div>
               </div>
             )}
@@ -496,6 +674,7 @@ export function EvidenceChat({
                 const log = event.currentTarget;
                 followTail.current =
                   log.scrollHeight - log.scrollTop - log.clientHeight < 90;
+                setReadingEarlier(!followTail.current);
               }}
               role="region"
               aria-label="Messages"
@@ -510,6 +689,12 @@ export function EvidenceChat({
                   <div className={styles.reply}>
                     <strong>InterviewOps</strong>
                     <ReplyText text={turn.answer} />
+                    {turn.activity.length > 0 && (
+                      <AnswerActivity
+                        steps={turn.activity}
+                        citations={citations}
+                      />
+                    )}
                     {turn.coverage && (
                       <details className={styles.coverage}>
                         <summary>
@@ -603,19 +788,29 @@ export function EvidenceChat({
                     <p>{pending}</p>
                   </div>
                   <div className={styles.reply}>
-                    <div className={styles.progress} role="status">
-                      <Loader2 className="spin" size={16} />
-                      {preview
-                        ? "Drafting · checking sources when complete"
-                        : stage}
-                    </div>
+                    <AnswerActivity
+                      steps={activity}
+                      current={stage}
+                      citations={citations}
+                    />
                     {preview && <ReplyText text={preview} />}
                   </div>
                 </div>
               )}
             </div>
             <form className={styles.composer} onSubmit={submit}>
-              <label htmlFor="evidence-question">Your question</label>
+              <div className={styles.composerHeading}>
+                <label htmlFor="evidence-question">Your question</label>
+                {readingEarlier && (
+                  <button
+                    className={styles.jump}
+                    type="button"
+                    onClick={jumpToLatest}
+                  >
+                    <ArrowDown size={14} aria-hidden="true" /> Jump to latest
+                  </button>
+                )}
+              </div>
               <textarea
                 id="evidence-question"
                 ref={prompt}
@@ -630,7 +825,11 @@ export function EvidenceChat({
                 maxLength={1200}
                 rows={2}
                 readOnly={!!pending}
-                placeholder="Ask about your projects, skills, or next steps…"
+                placeholder={
+                  courseOnly
+                    ? "Ask about a lesson, case study, or concept…"
+                    : "Ask about your projects, skills, or next steps…"
+                }
               />
               <div className={styles.composerFoot}>
                 <span>
@@ -652,6 +851,11 @@ export function EvidenceChat({
                   </Button>
                 )}
               </div>
+              {notice && (
+                <p className={styles.statusLine} role="status">
+                  {notice}
+                </p>
+              )}
               {error && (
                 <p className={styles.error} role="alert">
                   {error}

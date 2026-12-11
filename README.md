@@ -206,6 +206,12 @@ In **Evidence chat**, choose **Course materials** in the **Sources** menu to stu
 
 Supported files are text-based PDF, Markdown, and plain text, up to 10 MB per file. PDFs are limited to 250 pages and 400,000 extracted characters per file. Split longer PDFs by lesson. Scanned PDFs need a searchable text layer before import.
 
+### Evidence Chat evaluation
+
+Open **Evidence chat → RAG evaluations** to inspect saved benchmark reports, including example questions, observed answers, source pages, scores, and retrieval rankings. The tab is read-only and uses your account's saved reports. Course PDF text and private benchmark results stay in the local workspace.
+
+Set `OPENROUTER_RAG_MODEL` to override only Evidence Chat's answer-generation model. The chat model still handles query rewriting and reranking. An empty override uses `OPENROUTER_CHAT_MODEL`.
+
 ### Voice
 
 The browser records an answer using `MediaRecorder`, then uploads it to the API. OpenRouter's dedicated transcription endpoint returns text. The candidate can correct it before submitting to LangGraph. The next question is generated as text, then optionally synthesized using OpenRouter's speech endpoint.

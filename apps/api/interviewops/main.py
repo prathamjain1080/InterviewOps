@@ -547,6 +547,16 @@ def evidence_chat_stream(body: EvidenceChatInput, user=Depends(candidate)):
     )
 
 
+@app.get("/evidence/evaluations")
+def evidence_evaluations(user=Depends(candidate)):
+    with transaction() as db:
+        records = db.scalars(
+            select(Record).where(Record.owner_id == user["id"], Record.kind == "rag-evaluation")
+            .order_by(Record.created_at.desc()).limit(10)
+        ).all()
+        return [public(record) for record in records]
+
+
 @app.get("/technical-memory")
 def technical_memory(user=Depends(candidate)):
     from .technical_memory import memory_records

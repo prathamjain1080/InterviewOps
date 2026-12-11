@@ -6,7 +6,6 @@
 .composerFoot,
 .noteHeading,
 .noteFilter,
-.progress,
 .remove {
   display: flex;
   align-items: center;
@@ -227,11 +226,6 @@
 }
 .references {
   margin-top: 8px;
-}
-.progress {
-  font-size: 13px;
-  margin-top: 12px;
-  color: var(--muted);
 }
 .composer {
   border-top: 1px solid var(--border);
@@ -657,4 +651,264 @@
 
 .coverage p {
   margin: 6px 0 0;
+}
+
+/* Keep search controls compact and give the conversation a readable measure. */
+.chatSurface .workspace {
+  overflow: clip;
+  border-radius: 14px;
+}
+
+.chatSurface .context {
+  display: block;
+}
+
+.contextToggle,
+.activity summary,
+.currentActivity,
+.composerHeading,
+.jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.contextToggle {
+  min-height: 48px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--chat-rule);
+  color: var(--foreground, #171b23);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.contextToggle small {
+  margin-inline-start: auto;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.contextToggle svg,
+.activity summary svg {
+  flex-shrink: 0;
+}
+
+.contextToggle svg:last-child,
+.activity summary svg:last-child {
+  margin-inline-start: auto;
+}
+
+.contextToggle::-webkit-details-marker,
+.activity summary::-webkit-details-marker {
+  display: none;
+}
+
+.context[open] .contextToggle svg:last-child,
+.activity details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+
+.contextToggle:focus-visible,
+.activity summary:focus-visible,
+.jump:focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+
+.contextContent .sideSection h2 {
+  display: none;
+}
+
+.contextContent .sourceRow,
+.contextContent .sideAction,
+.chatHead button,
+.chatSurface .composer button {
+  min-height: 44px;
+}
+
+.chatSurface .tabs {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.chatSurface .tabs button {
+  justify-content: flex-start;
+}
+
+.chatSurface .turn {
+  max-inline-size: 76ch;
+  margin-inline: auto;
+}
+
+.chatSurface .transcript {
+  max-height: min(60dvh, 680px);
+}
+
+.chatSurface .reply > p,
+.chatSurface .question p {
+  font-size: 0.96875rem;
+  line-height: 1.7;
+}
+
+.chatSurface .references {
+  margin-block-start: 14px;
+}
+
+.chatSurface .references button,
+.activitySources button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.composerHeading {
+  min-height: 26px;
+  justify-content: space-between;
+}
+
+.composerHeading label {
+  margin: 0;
+}
+
+.jump {
+  background: transparent;
+  border: 0;
+  padding-inline: 8px;
+  color: var(--chat-accent);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.activity {
+  margin-block: 12px;
+  font-size: 0.875rem;
+}
+
+.currentActivity {
+  min-height: 25px;
+  color: var(--chat-accent);
+  font-weight: 600;
+}
+
+.activitySpinner {
+  flex-shrink: 0;
+  animation: activity-spin 1.4s linear infinite;
+}
+
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.activity details {
+  margin-block-start: 8px;
+  border: 1px solid var(--chat-rule);
+  border-radius: 9px;
+  background: #f7f7f8;
+}
+
+.activity summary {
+  min-height: 44px;
+  padding: 7px 12px;
+  color: var(--chat-accent);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.activity details[open] summary {
+  border-bottom: 1px solid var(--chat-rule);
+}
+
+.activity ol {
+  margin: 10px 14px 12px;
+  padding-inline-start: 20px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+.activitySources {
+  border-top: 1px solid var(--chat-rule);
+  padding: 10px 12px 12px;
+}
+
+.activitySources h4 {
+  margin: 0 0 6px;
+  font-size: 0.8125rem;
+}
+
+@media (min-width: 901px) {
+  .contextToggle {
+    display: none;
+  }
+
+  .contextContent .sideSection h2 {
+    display: block;
+  }
+}
+
+@media (max-width: 900px) {
+  .chatSurface .context {
+    border-bottom: 0;
+  }
+
+  .contextContent {
+    border-bottom: 1px solid var(--chat-rule);
+  }
+}
+
+@media (max-width: 600px) {
+  .chatSurface .tabs {
+    column-gap: 12px;
+  }
+
+  .chatSurface .tabs button {
+    font-size: 0.8125rem;
+    gap: 5px;
+  }
+
+  .chatSurface .tabs svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .chatSurface .starters {
+    min-height: auto;
+    padding-block: 20px;
+  }
+
+  .chatSurface .transcript {
+    max-height: min(58dvh, 560px);
+  }
+
+  .chatSurface .composer textarea {
+    font-size: 1rem;
+  }
+
+  .chatSurface .composerFoot {
+    row-gap: 4px;
+  }
+
+  .chatSurface .composerFoot > span {
+    flex: 1 1 100px;
+  }
+
+  .chatSurface .question,
+  .chatSurface .reply > p {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activitySpinner {
+    animation: none;
+  }
 }

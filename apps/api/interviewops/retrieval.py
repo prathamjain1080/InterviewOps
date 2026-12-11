@@ -192,7 +192,10 @@ COMMON_QUERY_WORDS = {
 
 
 @traceable(name="hybrid_retrieval", run_type="retriever")
-def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=None, collection=None, rerank_excerpt=None):
+def retrieve(
+    owner, opportunity_id, query, run_id=None, limit=6, *,
+    repository=None, collection=None, rerank_excerpt=None, on_activity=None,
+):
     scope = (
         Chunk.owner_id == owner,
         or_(Chunk.opportunity_id == opportunity_id, Chunk.opportunity_id.is_(None)),
@@ -203,6 +206,8 @@ def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=N
     if collection:
         scope += (Chunk.collection == collection,)
     query_terms = terms(query) - COMMON_QUERY_WORDS
+    if on_activity:
+        on_activity("keyword-search", "Searching keywords and file names")
     with transaction() as db:
         filenames = []
         paths = list(dict.fromkeys(re.findall(
@@ -236,6 +241,8 @@ def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=N
                 .order_by(func.ts_rank_cd(document, tsquery).desc())
                 .limit(20)
             ).all()
+            if on_activity:
+                on_activity("semantic-search", "Searching by meaning")
             vector = OpenRouter(owner, run_id).embeddings([query])[0]
             semantic = db.scalars(
                 select(Chunk)
@@ -276,6 +283,8 @@ def retrieve(owner, opportunity_id, query, run_id=None, limit=6, *, repository=N
             for key in ordered
         ]
     if evidence and not settings().demo:
+        if on_activity:
+            on_activity("rerank", f"Reranking {len(evidence)} matching passages")
         ranked = OpenRouter(owner, run_id).structured(
             "retrieval-reranker",
             "Rank the supplied passage IDs by relevance to the query. Exclude irrelevant passages. Return only supplied IDs.",

@@ -1,0 +1,200 @@
+.report,
+.overview,
+.caseBody {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.report {
+  container: rag-report / inline-size;
+}
+
+.report p,
+.report h4,
+.report h5 {
+  margin: 0;
+}
+
+.report :is(h4, h5) {
+  font-weight: 650;
+}
+
+.comparison,
+.retrievalMethods {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.retrievalMethods {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+.metrics,
+.answer {
+  background: var(--background);
+  border-radius: 9px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+
+.metrics dt,
+.case small,
+.caseResult {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.metrics dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview .conclusion {
+  border-inline-start: 3px solid var(--primary);
+  padding-inline-start: 12px;
+}
+
+.reportPicker select {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.cases {
+  padding-block: 16px;
+}
+
+.cases > h3 {
+  padding-bottom: 12px;
+}
+
+.case {
+  border-top: 1px solid var(--border);
+}
+
+.case summary,
+.rankings summary {
+  list-style: none;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.case summary::-webkit-details-marker,
+.rankings summary::-webkit-details-marker {
+  display: none;
+}
+
+.case summary:focus-visible,
+.rankings summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.case > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 0;
+}
+
+.case[open] > summary svg {
+  rotate: 90deg;
+}
+
+.case summary small {
+  display: block;
+}
+
+.caseBody {
+  padding: 6px 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.caseBody ul,
+.rankings ol {
+  margin: 6px 0;
+  padding-inline-start: 20px;
+}
+
+.answer .answerText {
+  white-space: pre-wrap;
+}
+
+.verdict {
+  font-weight: 650;
+}
+
+.verdict[data-verdict="pass"] {
+  color: var(--primary-dark);
+}
+
+.verdict[data-verdict="partial"] {
+  color: #794d15;
+}
+
+.verdict[data-verdict="fail"] {
+  color: #9c3434;
+}
+
+.report :global(.citations) button {
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+}
+
+.rankings summary {
+  display: flex;
+  align-items: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@container rag-report (width <= 660px) {
+  .comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container rag-report (width <= 370px) {
+  .caseResult {
+    grid-column: 2;
+  }
+}
+
+.methodDisclosure {
+  padding-block: 12px;
+}
+
+.methodDisclosure > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.methodDisclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.methodDisclosure > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.methodDisclosure[open] > summary svg {
+  rotate: 90deg;
+}
+
+.methodDisclosure[open] > div {
+  padding-block: 8px 10px;
+}

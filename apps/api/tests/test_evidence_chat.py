@@ -86,11 +86,19 @@ def test_chat_stream_previews_then_validates_citations(client, monkeypatch, cita
 
     from interviewops import evidence_chat
 
-    monkeypatch.setattr(
-        evidence_chat,
-        "prepare_evidence",
-        lambda *args, **kwargs: evidence_chat.ChatContext([{"id": "source", "content": "Use a durable outbox."}], {}),
-    )
+    def retrieve_test_context(*args, on_activity, **kwargs):
+        on_activity("keyword-search", "Searching keywords and file names")
+        on_activity("semantic-search", "Searching by meaning")
+        return evidence_chat.ChatContext(
+            [{
+                "id": "source",
+                "content": "Use a durable outbox.",
+                "source": {"path": "Course/Module 1/Outbox.pdf", "page": 10},
+            }],
+            {},
+        )
+
+    monkeypatch.setattr(evidence_chat, "prepare_evidence", retrieve_test_context)
 
     async def chunks(*args, **kwargs):
         yield '{"answer":"Use a'
@@ -100,8 +108,15 @@ def test_chat_stream_previews_then_validates_citations(client, monkeypatch, cita
     response = client.post("/evidence/chat/stream", json={"question": "How are retries stored?"})
     assert response.status_code == 200
     events = [json.loads(line) for line in response.iter_lines()]
-    assert events[2] == {"type": "preview", "text": "Use a"}
-    assert events[3] == {"type": "preview", "text": "Use a durable outbox."}
+    assert [event["operation"] for event in events if event["type"] == "activity"] == [
+        "keyword-search", "semantic-search", "retrieval-complete",
+    ]
+    shortlist = next(event for event in events if event.get("operation") == "retrieval-complete")
+    assert shortlist["sources"] == [{"id": "source", "label": "Course/Module 1/Outbox.pdf · Page 10"}]
+    assert [event["text"] for event in events if event["type"] == "preview"] == [
+        "Use a", "Use a durable outbox.",
+    ]
+    assert events[-2]["phase"] == "validate"
     if citation == "source":
         assert events[-1]["type"] == "result"
         assert events[-1]["result"]["citations"] == ["source"]
@@ -135,7 +150,9 @@ def test_scoped_symbol_lookup_abstains_before_generation_when_only_proposals_mat
         "question": "Show where this repository uses TenantJwtFilter for login.",
     })
     events = [json.loads(line) for line in response.iter_lines()]
-    assert [item["type"] for item in events] == ["status", "result"]
+    assert events[-2]["operation"] == "retrieval-complete"
+    assert events[-2]["sources"] == []
+    assert not any(item.get("phase") == "draft" for item in events)
     assert "could not verify `TenantJwtFilter`" in events[-1]["result"]["answer"]
     assert not events[-1]["result"]["citations"]
 
