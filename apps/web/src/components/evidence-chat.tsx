@@ -143,6 +143,7 @@ async function readReply(
   } finally {
     await reader.cancel().catch(() => {});
   }
+  signal.throwIfAborted();
   if (!result)
     throw new Error("The reply was interrupted. Send your question again.");
   return result;
@@ -841,7 +842,10 @@ export function EvidenceChat({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => controller.current?.abort()}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      controller.current?.abort();
+                    }}
                   >
                     <Square size={14} /> Stop reply
                   </Button>
