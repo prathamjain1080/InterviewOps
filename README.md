@@ -1,18 +1,24 @@
 # InterviewOps
 
-InterviewOps helps software and AI engineers prepare for multiple interview rounds without rebuilding their prep from scratch for each role. It turns the candidate’s own project evidence into a cited brief, runs an adaptive mock, and turns the resulting feedback into specific work to practice.
+Five LangGraph agents turn project evidence into a cited interview brief, an adaptive mock interview and a practice plan.
 
-Built for AgentForge 2026. Keep this repository **private until the hackathon concludes**. The application runs locally and includes container deployment files.
+**Try it locally** with Docker Compose and `./start.sh demo`. The demo uses fictional data and deterministic responses. Live mode uses model credentials.
 
-| Goal | Start here | What you need |
-| --- | --- | --- |
-| Review the app and test the end-to-end workflow | [Reviewer quick start](#reviewer-quick-start) | Docker and Compose. No accounts or API keys. |
-| Run real model calls with your own evidence | [Live setup](#live-setup) | Docker and Compose, an OpenRouter key, and a Google OAuth web client for sign-in. |
-| Connect live Gmail, Calendar, GitHub, or LangSmith | [Integration setup](#google-sign-in-and-tools) | Configure the services you want to exercise. Gmail and Calendar permissions are granted separately after sign-in. |
+<!-- Show a citation, answer a follow-up and open the feedback. Save as docs/demo.gif and uncomment the next line. -->
+<!-- ![Show a citation, answer a follow-up and open the feedback.](docs/demo.gif) -->
+
+Built for AgentForge 2026.
+
+## Get the code
+
+```sh
+git clone https://github.com/prathamjain1080/InterviewOps.git
+cd InterviewOps
+```
 
 ## Reviewer quick start
 
-Clone the repository with an authorized GitHub account. With Docker and the Compose plugin running, launch the isolated reviewer environment from the repository root.
+Clone this repository. With Docker and the Compose plugin running, launch the isolated reviewer environment from the repository root.
 
 ```sh
 ./start.sh demo
@@ -287,3 +293,7 @@ The packaged deployment requires a host, credentials, and persistent infrastruct
 - Calendar proposals use a user-selected window, 9 am–8 pm local time, estimated task durations, upcoming rounds, and priorities. They are suggestions, not a general scheduling optimizer.
 - Unknown external outcomes require reconciliation; the app does not claim exactly-once execution.
 - Live output should be checked against the cited sources before using it in interview preparation. Citations establish the supplied evidence, and a reviewer still checks each claim against it.
+
+## Proposed roadmap
+
+- [ ] Add a regression test for citations after a candidate edits an answer.
